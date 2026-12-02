@@ -1,0 +1,8 @@
+{
+  "doc": "lecture.pdf",
+  "questions": [
+    { "q": "What does the learning rate control during gradient descent?", "page": 4, "keywords": ["step size", "gradient"] },
+    { "q": "Why is ReLU preferred over sigmoid in deep networks?", "page": 7, "keywords": ["vanishing gradient"] },
+    { "q": "What is the purpose of a validation set?", "evidence": "used to tune hyperparameters", "keywords": ["hyperparameter", "overfitting"] }
+  ]
+}

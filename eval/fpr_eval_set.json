@@ -1,0 +1,205 @@
+{
+  "doc": "Devprashad-Pillai FPR.pdf",
+  "description": "20 factual questions about the author's MSc final project report (86 pages). page = physical PDF page(s) that contain the answer; keywords = facts a correct answer must mention.",
+  "questions": [
+    {
+      "q": "What is the size of the simulated concrete surface and its pixel resolution?",
+      "page": [
+        18,
+        24
+      ],
+      "keywords": [
+        "40",
+        "25"
+      ]
+    },
+    {
+      "q": "How long and how wide are the simulated cracks?",
+      "page": 18,
+      "keywords": [
+        "0.6",
+        "5 cm"
+      ]
+    },
+    {
+      "q": "What image resolution and field of view does the simulated camera have?",
+      "page": 18,
+      "keywords": [
+        "640",
+        "70"
+      ]
+    },
+    {
+      "q": "What battery capacity and hover power does the simulated drone use?",
+      "page": [
+        19,
+        32
+      ],
+      "keywords": [
+        "77",
+        "180"
+      ]
+    },
+    {
+      "q": "What battery reserve triggers the return-to-launch failsafe?",
+      "page": 19,
+      "keywords": [
+        "25"
+      ]
+    },
+    {
+      "q": "How is the survey speed limited to avoid motion blur?",
+      "page": 19,
+      "keywords": [
+        "0.5"
+      ]
+    },
+    {
+      "q": "How does the classical detector choose its threshold?",
+      "page": 20,
+      "keywords": [
+        "median",
+        "1.4826"
+      ]
+    },
+    {
+      "q": "Why was the minimum-area-rectangle elongation filter replaced, and with what?",
+      "page": [
+        20,
+        26
+      ],
+      "keywords": [
+        "curved",
+        "thickness"
+      ]
+    },
+    {
+      "q": "How was the YOLO model trained: how many frames and epochs, and how long did it take?",
+      "page": [
+        21,
+        52
+      ],
+      "keywords": [
+        "60",
+        "19"
+      ]
+    },
+    {
+      "q": "What validation mAP50 did the YOLO model reach on simulated frames?",
+      "page": [
+        21,
+        32
+      ],
+      "keywords": [
+        "0.987"
+      ]
+    },
+    {
+      "q": "Why was the union-merge fusion design replaced?",
+      "page": [
+        21,
+        26
+      ],
+      "keywords": [
+        "seed",
+        "0.40"
+      ]
+    },
+    {
+      "q": "What matching rule is used to decide whether a ground-truth crack was found?",
+      "page": 21,
+      "keywords": [
+        "smaller",
+        "0.3"
+      ]
+    },
+    {
+      "q": "How many missions were flown in the experiment sweep and at which altitudes?",
+      "page": [
+        2,
+        24
+      ],
+      "keywords": [
+        "120",
+        "15"
+      ]
+    },
+    {
+      "q": "What was the best F1 score of the YOLO detector, and at what altitude?",
+      "page": [
+        2,
+        24,
+        29
+      ],
+      "keywords": [
+        "0.94",
+        "10"
+      ]
+    },
+    {
+      "q": "What was the mean localisation error and what limits it?",
+      "page": [
+        2,
+        25,
+        26
+      ],
+      "keywords": [
+        "0.3",
+        "gnss"
+      ]
+    },
+    {
+      "q": "How long does each detector take to process one frame?",
+      "page": 25,
+      "keywords": [
+        "13.9",
+        "20.8"
+      ]
+    },
+    {
+      "q": "Why did flying at 4 m reduce precision compared with 6 m?",
+      "page": [
+        25,
+        32
+      ],
+      "keywords": [
+        "stain",
+        "view"
+      ]
+    },
+    {
+      "q": "What happened when the pipeline was run on real DJI Mini 4K roof photos?",
+      "page": [
+        2,
+        26,
+        27
+      ],
+      "keywords": [
+        "73",
+        "100"
+      ]
+    },
+    {
+      "q": "How long did the project run and how many hours of work did it take?",
+      "page": [
+        30,
+        43
+      ],
+      "keywords": [
+        "600"
+      ]
+    },
+    {
+      "q": "How much flight time and battery does YOLO at 10 m save compared with the classical detector at 6 m?",
+      "page": [
+        2,
+        24,
+        32
+      ],
+      "keywords": [
+        "62",
+        "61"
+      ]
+    }
+  ]
+}
