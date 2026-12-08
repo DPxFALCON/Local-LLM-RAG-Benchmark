@@ -1,8 +1,8 @@
 # Local AI Lab
 
-A private, offline AI assistant that runs open-source LLMs on a consumer laptop GPU, with document question answering (RAG), an agent mode with tool calling, and three measurement harnesses: GPU speed, retrieval quality and agent tool use.
+A private, offline AI assistant that runs open-source LLMs on a consumer laptop GPU, with document question answering (RAG), photo understanding, voice input, an agent mode with tool calling, optional internet search, and three measurement harnesses: GPU speed, retrieval quality and agent tool use.
 
-Everything runs locally through [Ollama](https://ollama.com). No API keys, no cloud, and no data leaves the machine. The whole client is a single dependency-free HTML file.
+Everything runs locally through [Ollama](https://ollama.com). No API keys and no cloud: chats, documents, photos and voice stay on the machine. The only exception is internet search, which is off by default and, when switched on, sends the search query to the search provider. The whole client is a single HTML file with no build step.
 
 <!-- Demo video: add a 30 second screen recording here (chat, PDF question with citations, benchmark tab). -->
 
@@ -23,6 +23,10 @@ Most "chat with your PDF" demos stop at the UI. This one also measures how well 
 | RAG | PDF and text ingestion, page-aware chunking, local embeddings, cosine similarity search, inline citations with page numbers and similarity scores |
 | Benchmark | Cold-starts each selected model and records load time, time to first token, prompt and generation throughput, VRAM and GPU offload percentage. Exports a Markdown table |
 | Evaluation | Runs a JSON question set against a document. Reports Hit@1, Hit@4 and MRR for retrieval and keyword-graded accuracy for answers. Exports a Markdown table |
+| Photos | Attach, paste or drop a photo and ask about it. Photos are resized to 1024 px. If the selected model cannot see images, the smallest installed vision model is used for that reply |
+| Voice | Push-to-talk speech input with Whisper (base, 8-bit) running in the browser through transformers.js; the model downloads once (about 80 MB) and then works offline. Replies can be read aloud with the system's built-in voices |
+| Internet search | Optional. Adds `web_search` and `open_webpage` tools to agent mode. Search uses Google results through SerpApi with your own key, or the Wikipedia API without a key |
+| Memory | Type "remember ..." to store a fact and "forget ..." to remove it. Stored facts are added to the system prompt of every chat and can be edited in settings. Nothing is saved unless you ask |
 | Agent mode | The model can call tools (document search, calculator, today's date, days between dates) in a loop until it has an answer. Each tool call and its result is shown under the reply |
 | Agent benchmark | 25 tool-use tasks in a fixed sandbox (a fictional phone repair shop). Reports success by task type, right-tool rate, invalid tool calls and time per task, with a per-task trace. Exports Markdown and JSON |
 | Monitoring | Live view of the loaded model, VRAM in use and how much of it is on the GPU |
@@ -195,12 +199,14 @@ To try agent mode on your own files, add documents in the sidebar and tick **�
 - Keyword grading can miss correct paraphrases and accept loosely correct ones. An LLM-as-judge grader would be more robust.
 - The agent benchmark has 25 tasks in one small, clean sandbox. Real documents are messier, and three "not in data" tasks are too few to rank models on hallucination. More tasks, noisier documents and longer chains are the next step.
 - Agent answers are graded by numbers and regular expressions. This catches wrong totals but can pass a misleading answer: the 9B fine-tune's "We currently have 0 iPhone 16 screens in stock, as no product matching was found" passes the "not found" check.
+- Opening web pages (`open_webpage`) needs a small server-side helper because a browser page cannot read other sites (CORS). It is available when the page is served by the author's ComfyUI-based launcher; in the standalone file, agent mode uses search snippets only.
+- Photos are not saved with chats (they would fill the browser's storage); saved chats only note how many photos there were.
 - Scanned PDFs need OCR, which is not included.
 - `OLLAMA_ORIGINS="*"` lets any web page call the local Ollama API. For daily use, restrict it to the origin you serve the page from.
 
 ## Tech
 
-Vanilla JavaScript, HTML and CSS (no framework, no build step) · Ollama REST API with NDJSON streaming and tool calling · pdf.js · nomic-embed-text · Llama 3.2, Qwen 3.5, Gemma 4 and other open-weight models
+Vanilla JavaScript, HTML and CSS (no framework, no build step) · Ollama REST API with NDJSON streaming, tool calling and image input · pdf.js · transformers.js (Whisper) · Web Speech API · nomic-embed-text · Llama 3.2, Qwen 3.5, Gemma 4 and other open-weight models
 
 ## License
 

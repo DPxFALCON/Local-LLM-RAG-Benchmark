@@ -100,6 +100,16 @@ button{cursor:pointer}
 #modal .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;width:min(560px,92vw)}
 #modal label{display:block;font-size:12px;color:var(--mut);margin:12px 0 4px}
 #modal input,#modal textarea{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px}
+#pimgs{max-width:860px;margin:0 auto 8px;display:flex;gap:8px;flex-wrap:wrap}
+#pimgs:empty{display:none}
+#pimgs .pi{position:relative}#pimgs img{height:64px;border-radius:8px;border:1px solid var(--line);display:block}
+#pimgs .pi b{position:absolute;top:-6px;right:-6px;background:var(--err);color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;cursor:pointer}
+.uimgs{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;margin-bottom:6px}.uimgs img{max-height:160px;max-width:240px;border-radius:10px;border:1px solid var(--line)}
+#mic.rec{background:var(--err);border-color:var(--err);color:#fff}
+#comp.drag #compin{border-color:var(--acc)}
+.say{cursor:pointer;margin-left:6px;opacity:.7}.say:hover{opacity:1}
+.memrow{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:5px}
+#s-mem{max-height:150px;overflow:auto}
 #toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1f2630;border:1px solid var(--line);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:30}
 @media(max-width:760px){#app{grid-template-columns:1fr}#side{display:none}}
 </style>
@@ -178,8 +188,12 @@ button{cursor:pointer}
     </div>
     <div class="view" id="v-setup" style="display:none"><div id="setup"></div></div>
     <div id="comp">
+      <div id="pimgs"></div>
       <div id="compin">
-        <textarea id="inp" rows="1" placeholder="Ask anything... (Enter = send, Shift+Enter = new line)"></textarea>
+        <button class="ib" id="imgbtn" title="Add a photo (you can also paste or drop one here)">📎</button>
+        <input type="file" id="imgfile" accept="image/*" multiple style="display:none">
+        <textarea id="inp" rows="1" placeholder="Ask anything, or add a photo... (Enter = send, Shift+Enter = new line)"></textarea>
+        <button class="ib" id="mic" title="Speak your question (click to start, click again to stop)">🎤</button>
         <button class="ib" id="send">Send</button>
       </div>
       <div id="compmeta">
@@ -188,6 +202,8 @@ button{cursor:pointer}
         <button class="ib" id="incog" style="padding:2px 10px;font-size:12px" title="Start a chat that is never saved">🕶 Incognito chat</button>
         <label><input type="checkbox" id="hybrid"> hybrid search</label>
         <label title="The model can call tools: document search, calculator, dates"><input type="checkbox" id="agentmode"> 🛠 agent mode</label>
+        <label title="Lets the AI search the internet. Your question is sent to the search engine."><input type="checkbox" id="webmode"> 🌐 internet</label>
+        <label title="Read every reply aloud"><input type="checkbox" id="speak"> 🔊 speak replies</label>
         <span id="docinfo"></span>
       </div>
     </div>
@@ -198,6 +214,12 @@ button{cursor:pointer}
   <label>Ollama URL</label><input id="s-url">
   <label>Temperature (0 = seedha, 1 = creative)</label><input id="s-temp" type="number" min="0" max="2" step="0.1">
   <label>Custom persona (system prompt)</label><textarea id="s-custom" rows="4"></textarea>
+  <label>Memory: facts the AI keeps in mind in every chat. In chat, type "remember ..." to add, "forget ..." to remove.</label>
+  <div id="s-mem"></div>
+  <div style="display:flex;gap:8px"><input id="s-memadd" placeholder="e.g. I study MSc AI & Robotics at Hertfordshire"><button class="ib" id="s-memaddb">Add</button></div>
+  <label style="display:flex;gap:6px;align-items:center;color:var(--text)"><input type="checkbox" id="s-usemem" style="width:auto"> use memory in chats</label>
+  <label>SerpApi key for internet search (Google results, 1 credit per search; without a key only Wikipedia is searched)</label><input id="s-serp" type="password" placeholder="stored only in this browser">
+  <label>Voice input language</label><select id="s-vlang" style="background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%"><option value="en">English (Hinglish speech comes out in English letters)</option><option value="hi">Hindi (Devanagari script)</option><option value="auto">Auto-detect</option></select>
   <label>Your chats</label>
   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib" id="s-export">⬇ Export chats</button><button class="ib" id="s-import">⬆ Import chats</button><button class="ib" id="s-delall" style="border-color:var(--err);color:var(--err)">🗑 Delete all chats</button></div>
   <input type="file" id="s-file" accept=".json" style="display:none">
@@ -217,11 +239,12 @@ const PERSONAS={
   'Hinglish buddy':'Reply in casual Hinglish (Hindi written in English letters, mixed with English), like a friendly Mumbai dost. Keep it simple.',
   'Custom':''
 };
-let S={url:'http://localhost:11434',temp:0.7,custom:'',persona:'Default',model:'',chats:[],cur:null};
+let S={url:'http://localhost:11434',temp:0.7,custom:'',persona:'Default',model:'',chats:[],cur:null,memory:[],useMemory:true,vlang:'en'};
 try{Object.assign(S,JSON.parse(localStorage.getItem(LS)||'{}'));}catch(e){}
 // when this page is served by the ComfyUI extension (One AI of Dev), talk to Ollama through its same-origin proxy
 if(location.pathname.startsWith('/extensions/')&&/(localhost|127\.0\.0\.1):11434\/?$/.test(S.url))S.url='/dev_ollama';
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify({...S,chats:S.chats.filter(c=>!c.temp)}));}catch(e){}};
+// photos are kept only for the current session (they would quickly fill browser storage); saved chats remember how many there were
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify({...S,chats:S.chats.filter(c=>!c.temp).map(c=>({...c,messages:c.messages.map(m=>m.images?{...m,images:undefined,nimg:m.images.length}:m)}))}));}catch(e){toast('Could not save: browser storage is full');}};
 let models=[],docs=[],busy=null,connected=false;
 const toast=t=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200);};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -267,8 +290,20 @@ async function connect(){
     $('bmlist').innerHTML=chatModels.map(m=>`<label><input type="checkbox" value="${esc(m.name)}" ${m.size<9e9?'checked':''}> ${esc(m.name)}</label>`).join('');
     $('amlist').innerHTML=$('bmlist').innerHTML;$('amlist').querySelectorAll('label').forEach(l=>l.style.cssText='border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer');
     if(!chatModels.length)showSetup('nomodel');else if(currentView==='setup')show('chat');
-    renderDocs();pollPs();
+    renderDocs();pollPs();loadCaps();
   }catch(e){connected=false;$('dot').classList.remove('ok');$('conn').textContent='Ollama not connected';showSetup('noconn');}
+}
+// what each model can do (vision, tools, thinking), from /api/show
+let caps={};
+async function loadCaps(){for(const m of models){if(caps[m.name])continue;try{caps[m.name]=(await (await api('/api/show',{model:m.name})).json()).capabilities||[];}catch(e){caps[m.name]=[];}}}
+// use the selected model if it can do everything needed, otherwise the smallest installed model that can
+async function pickModel(need){
+  await loadCaps();
+  const ok=n=>need.every(c=>(caps[n]||[]).includes(c));
+  if(ok(S.model))return S.model;
+  const alt=models.filter(m=>!isEmbed(m.name)&&ok(m.name)).sort((a,b)=>a.size-b.size)[0];
+  if(alt)toast(`${S.model} can't ${need.includes('vision')?'see photos':'use tools'}, using ${alt.name} for this reply`);
+  return alt?alt.name:S.model;
 }
 async function pollPs(){
   if(!connected)return;
@@ -349,15 +384,16 @@ function splitThink(m){
   return{think:think.trim(),content:content.trim()};
 }
 function msgHTML(m,i,live){
-  if(m.role==='user')return `<div class="m user"><div class="who">Dev</div><div class="body">${esc(m.content)}</div></div>`;
+  if(m.role==='user')return `<div class="m user"><div class="who">Dev</div>${m.images?.length?`<div class="uimgs">${m.images.map(b=>`<img src="data:image/jpeg;base64,${b}">`).join('')}</div>`:''}${m.nimg?`<div class="stats">📷 ${m.nimg} photo${m.nimg>1?'s':''} (not kept after reload)</div>`:''}<div class="body">${esc(m.content)}</div></div>`;
   const{think,content}=splitThink(m);
   let h=`<div class="m bot" data-i="${i}"><div class="who">${esc(m.model||'AI')}</div>`;
   h+=stepsHTML(m.steps,live&&!content);
   if(think)h+=`<details class="think" ${live&&!content?'open':''}><summary>reasoning (${think.split(/\s+/).length} words)</summary>${md(think)}</details>`;
   h+=`<div class="body ${live?'cursor':''}">${content?md(content):(live&&!think?'<span style="color:var(--mut)">loading model...</span>':'')}</div>`;
   if(m.error)h+=`<div class="stats" style="color:var(--err)">error: ${esc(m.error)}</div>`;
-  if(m.stats){const s=m.stats;h+=`<div class="stats"><b>${s.tps.toFixed(1)} tok/s</b> · ${s.tokens} tokens · first token ${s.ttft.toFixed(2)}s${s.load>0.05?` · load ${s.load.toFixed(1)}s`:''}</div>`;}
-  if(m.agent)h+=`<div class="stats">agent · <b>${m.agent.calls} tool call${m.agent.calls===1?'':'s'}</b> · ${m.agent.time.toFixed(1)}s</div>`;
+  if(m.stats){const s=m.stats;h+=`<div class="stats"><b>${s.tps.toFixed(1)} tok/s</b> · ${s.tokens} tokens · first token ${s.ttft.toFixed(2)}s${s.load>0.05?` · load ${s.load.toFixed(1)}s`:''}${live?'':`<span class="say" data-i="${i}" title="Read aloud">🔊</span>`}</div>`;}
+  else if(!live&&content&&!m.agent)h+=`<div class="stats"><span class="say" data-i="${i}" title="Read aloud">🔊</span></div>`;
+  if(m.agent)h+=`<div class="stats">agent · <b>${m.agent.calls} tool call${m.agent.calls===1?'':'s'}</b> · ${m.agent.time.toFixed(1)}s${live?'':`<span class="say" data-i="${i}" title="Read aloud">🔊</span>`}</div>`;
   if(m.sources?.length)h+=`<div class="srcs">${m.sources.map((s,k)=>`<span class="src" data-k="${k}">[${k+1}] ${esc(s.doc)}${s.page?' p.'+s.page:''} · ${(s.score*100).toFixed(0)}%</span>`).join('')}</div><div class="srcwrap"></div>`;
   return h+'</div>';
 }
@@ -370,32 +406,43 @@ function renderMsgs(){
   $('msgs').innerHTML=c.messages.map((m,i)=>msgHTML(m,i,false)).join('');
   scrollDown(true);
 }
-$('msgs').onclick=e=>{const s=e.target.closest('.src');if(!s)return;const box=s.closest('.m');const i=+box.dataset.i;const m=chat().messages[i];const src=m.sources[+s.dataset.k];
+$('msgs').onclick=e=>{if(e.target.classList.contains('say')){const m=chat().messages[+e.target.dataset.i];speak(splitThink(m).content,true);return;}
+  const s=e.target.closest('.src');if(!s)return;const box=s.closest('.m');const i=+box.dataset.i;const m=chat().messages[i];const src=m.sources[+s.dataset.k];
   const w=box.querySelector('.srcwrap');w.innerHTML=w.dataset.k===s.dataset.k?'':`<div class="srcbox"><b>${esc(src.doc)}</b>\n\n${esc(src.text)}</div>`;w.dataset.k=w.dataset.k===s.dataset.k?'':s.dataset.k;};
 function scrollDown(force){const v=$('v-chat');if(force||v.scrollHeight-v.scrollTop-v.clientHeight<160)v.scrollTop=v.scrollHeight;}
 
 // ================= send =================
 async function send(){
   if(busy){busy.abort();return;}
-  const text=$('inp').value.trim();if(!text)return;
+  stopSpeaking();
+  const images=pimgs.splice(0);renderPimgs();
+  let text=$('inp').value.trim();if(!text&&!images.length)return;
+  if(!text)text='What is in this photo?';
   if(!connected){showSetup('noconn');return;}
   if(!S.model){showSetup('nomodel');return;}
   let c=chat();if(!c){newChat();c=chat();}
   $('inp').value='';autoGrow();
-  c.messages.push({role:'user',content:text});
+  if(!images.length&&memoryCommand(c,text))return;
+  c.messages.push(images.length?{role:'user',content:text,images}:{role:'user',content:text});
   if(c.title==='New chat'){c.title=text.slice(0,42);renderChats();}else if(c.temp&&c.title==='🕶 Incognito chat'){c.title='🕶 '+text.slice(0,40);renderChats();}
-  const bot={role:'assistant',content:'',thinking:'',model:S.model};c.messages.push(bot);
+  const useWeb=$('webmode').checked,useAgent=useWeb||$('agentmode').checked;
+  const hasImg=c.messages.some(m=>m.images?.length);
+  const model=await pickModel([...(hasImg?['vision']:[]),...(useAgent?['tools']:[])]);
+  const bot={role:'assistant',content:'',thinking:'',model};c.messages.push(bot);
   renderMsgs();
   const idx=c.messages.length-1,node=()=>$('msgs').querySelector(`.m.bot[data-i="${idx}"]`);
   busy=new AbortController();$('send').textContent='Stop';$('send').classList.add('stop');
 
-  let system=S.persona==='Custom'?(S.custom||PERSONAS.Default):PERSONAS[S.persona];
+  let finished=false;   // set when the reply is complete; a late requestAnimationFrame paint must not draw it as still streaming
+  let system=(S.persona==='Custom'?(S.custom||PERSONAS.Default):PERSONAS[S.persona])+memBlock();
+  const toHist=m=>{const o={role:m.role,content:m.role==='assistant'?splitThink(m).content:m.content};if(m.images?.length)o.images=m.images;return o;};
   try{
-    if($('agentmode').checked){
-      const history=c.messages.slice(0,-1).slice(-20).map(m=>({role:m.role,content:m.role==='assistant'?splitThink(m).content:m.content}));
-      const n0=node();if(n0)n0.querySelector('.body').innerHTML='<span style="color:var(--mut)">agent working...</span>';
-      const r=await runAgent({model:S.model,system:LIVE_SYSTEM+(S.persona!=='Default'?'\n\n'+system:''),history,tools:LIVE_TOOLS,impl:LIVE_IMPL,signal:busy.signal,
-        onStep:st=>{bot.steps=[...st];const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}}});
+    if(useAgent){
+      const history=c.messages.slice(0,-1).slice(-20).map(toHist);
+      const n0=node();if(n0)n0.querySelector('.body').innerHTML=`<span style="color:var(--mut)">${useWeb?'searching...':'agent working...'}</span>`;
+      const sys=LIVE_SYSTEM+(useWeb?webSystem():'')+(S.persona!=='Default'?'\n\n'+system:memBlock());
+      const r=await runAgent({model,system:sys,history,tools:useWeb?[...LIVE_TOOLS,...WEB_TOOLS]:LIVE_TOOLS,impl:{...LIVE_IMPL,...WEB_IMPL},signal:busy.signal,
+        onStep:st=>{if(finished)return;bot.steps=[...st];const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}}});
       bot.content=r.answer;bot.steps=r.steps;bot.agent={calls:r.calls,time:r.time};
       throw {agentDone:true};
     }
@@ -405,10 +452,10 @@ async function send(){
       bot.sources=(await retrieve(text)).slice(0,TOPK);
       system=ragSystem(system,bot.sources);
     }
-    const history=c.messages.slice(0,-1).slice(-20).map(m=>({role:m.role,content:m.role==='assistant'?splitThink(m).content:m.content}));
+    const history=c.messages.slice(0,-1).slice(-20).map(toHist);
     const t0=performance.now();let ttft=null,pending=false;
-    const paint=()=>{pending=false;const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}};
-    const fin=await streamChat({model:S.model,messages:[{role:'system',content:system},...history],options:{temperature:+S.temp}},j=>{
+    const paint=()=>{pending=false;if(finished)return;const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}};
+    const fin=await streamChat({model,messages:[{role:'system',content:system},...history],options:{temperature:+S.temp}},j=>{
       const piece=(j.message?.content||'')+(j.message?.thinking||'');
       if(piece&&ttft===null)ttft=(performance.now()-t0)/1000;
       bot.content+=j.message?.content||'';bot.thinking+=j.message?.thinking||'';
@@ -422,9 +469,10 @@ async function send(){
     else if(e instanceof TypeError){bot.error='Lost connection to Ollama';connected=false;}
     else bot.error=e.message;
   }
-  busy=null;$('send').textContent='Send';$('send').classList.remove('stop');
+  finished=true;busy=null;$('send').textContent='Send';$('send').classList.remove('stop');
   const n=node();if(n)n.outerHTML=msgHTML(bot,idx,false);
   save();scrollDown();pollPs();
+  if($('speak').checked&&!bot.error)speak(splitThink(bot).content);
 }
 $('send').onclick=send;
 const autoGrow=()=>{const t=$('inp');t.style.height='auto';t.style.height=Math.min(220,t.scrollHeight)+'px';};
@@ -841,10 +889,133 @@ $('ajson').onclick=()=>{if(!ares.length){toast('Run the benchmark first');return
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...arun,results:ares},null,1)],{type:'application/json'}));a.download='agent_bench_'+arun.date+'.json';a.click();};
 window.agentBench={tasks:AGENT_TASKS,sandbox:SANDBOX,impl:SANDBOX_IMPL,results:()=>ares,markdown:agentMarkdown,grade:gradeTask};
 
+// ================= photos (vision) =================
+// Photos are resized to at most 1024 px and sent as JPEG; a model with the "vision" capability is picked automatically.
+let pimgs=[];
+function renderPimgs(){$('pimgs').innerHTML=pimgs.map((b,i)=>`<div class="pi"><img src="data:image/jpeg;base64,${b}"><b data-rm="${i}">✕</b></div>`).join('');}
+async function addImageFile(f){
+  if(!f||!/^image\//.test(f.type))return;
+  try{const bmp=await createImageBitmap(f);const k=Math.min(1,1024/Math.max(bmp.width,bmp.height));
+    const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+    pimgs.push(cv.toDataURL('image/jpeg',0.85).split(',')[1]);renderPimgs();show('chat');$('inp').focus();}
+  catch(e){toast('Could not read that image');}
+}
+$('imgbtn').onclick=()=>$('imgfile').click();
+$('imgfile').onchange=async e=>{for(const f of e.target.files)await addImageFile(f);e.target.value='';};
+$('pimgs').onclick=e=>{const i=e.target.dataset.rm;if(i!==undefined){pimgs.splice(+i,1);renderPimgs();}};
+$('inp').addEventListener('paste',async e=>{const fs=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(fs.length){e.preventDefault();for(const f of fs)await addImageFile(f);}});
+$('comp').addEventListener('dragover',e=>{e.preventDefault();$('comp').classList.add('drag');});
+$('comp').addEventListener('dragleave',()=>$('comp').classList.remove('drag'));
+$('comp').addEventListener('drop',async e=>{e.preventDefault();$('comp').classList.remove('drag');for(const f of e.dataTransfer.files)await addImageFile(f);});
+
+// ================= memory =================
+// Only facts the user explicitly asks to remember are stored (in this browser). They are added to the system prompt.
+const memBlock=()=>S.useMemory&&S.memory.length?`\n\nFacts the user asked you to remember about them (use when relevant, do not repeat them back unless asked):\n`+S.memory.map(m=>'- '+m.text).join('\n'):'';
+const RE_REMEMBER=/^\s*(?:\/remember|remember(?:\s+that)?|yaad\s+rakh(?:na|o)?(?:\s+ki)?|save\s+to\s+memory)\s*[:,-]?\s+([\s\S]{3,})$/i;
+const RE_FORGET=/^\s*(?:\/forget|forget(?:\s+that)?|bhool\s+ja(?:o)?)\s*[:,-]?\s+([\s\S]{2,})$/i;
+function memoryCommand(c,text){
+  let reply=null,m;
+  if(/^\s*(\/memory|what do you remember( about me)?\??)\s*$/i.test(text))
+    reply=S.memory.length?'Here is what I remember:\n\n'+S.memory.map((x,k)=>`${k+1}. ${x.text}`).join('\n'):'My memory is empty. Type "remember ..." to add something.';
+  else if(m=text.match(RE_REMEMBER)){const t=m[1].trim().replace(/\.$/,'');
+    if(S.memory.some(x=>x.text.toLowerCase()===t.toLowerCase()))reply=`I already remember that: "${t}"`;
+    else{S.memory.push({text:t,date:new Date().toISOString().slice(0,10)});reply=`Saved to memory: "${t}"\n\nI will keep this in mind in every chat. Type "forget ..." to remove it, or see all of it in settings.`;}}
+  else if(m=text.match(RE_FORGET)){const words=tokenize(m[1]);
+    const hit=S.memory.filter(x=>{const t=new Set(tokenize(x.text));return words.length&&words.filter(w=>t.has(w)).length>=Math.ceil(words.length*0.6);});
+    if(/^(everything|all|sab kuch|sab)$/i.test(m[1].trim())){reply=`Forgot all ${S.memory.length} memories.`;S.memory=[];}
+    else if(hit.length){S.memory=S.memory.filter(x=>!hit.includes(x));reply='Forgotten:\n\n'+hit.map(x=>'- '+x.text).join('\n');}
+    else reply='I could not find that in my memory. Type /memory to see everything I remember.';}
+  if(reply===null)return false;
+  c.messages.push({role:'user',content:text},{role:'assistant',content:reply,model:'memory'});
+  if(c.title==='New chat'){c.title=text.slice(0,42);renderChats();}
+  save();renderMsgs();renderMem();return true;
+}
+function renderMem(){$('s-mem').innerHTML=S.memory.length?S.memory.map((x,k)=>`<div class="memrow"><span>${esc(x.text)}</span><a href="#" data-mrm="${k}" style="color:var(--mut)">✕</a></div>`).join(''):'<div style="font-size:12px;color:var(--mut)">Nothing saved yet.</div>';}
+$('s-mem').onclick=e=>{const k=e.target.dataset.mrm;if(k!==undefined){e.preventDefault();S.memory.splice(+k,1);save();renderMem();}};
+$('s-memaddb').onclick=()=>{const t=$('s-memadd').value.trim();if(!t)return;S.memory.push({text:t,date:new Date().toISOString().slice(0,10)});$('s-memadd').value='';save();renderMem();};
+$('s-usemem').onchange=()=>{S.useMemory=$('s-usemem').checked;save();};
+
+// ================= internet (agent tools) =================
+// web_search uses Google results through SerpApi when the user has saved their own key (1 search credit per search),
+// otherwise the free Wikipedia search API. open_webpage needs the One AI of Dev extension (a browser page cannot read
+// other sites directly because of CORS).
+const HAS_PROXY=location.pathname.startsWith('/extensions/');
+const serpKey=()=>{try{return localStorage.getItem('finder_serpkey')||'';}catch(e){return '';}};
+const T_WEB=fn('web_search','Search the internet. Use it for news, current events, prices, weather, sports results, people, products, or anything that may have changed recently.',{query:{type:'string',description:'search words, like you would type into Google'}});
+const T_PAGE=fn('open_webpage','Open a web page and read its text. Use it after web_search when the snippets do not contain enough detail.',{url:{type:'string'}});
+const WEB_TOOLS=[T_WEB,T_PAGE];
+const WEB_IMPL={
+  web_search:async({query})=>{
+    const q=String(query||'').trim();if(!q)return{error:'query is empty'};
+    const key=serpKey();
+    if(key){try{
+      const j=await (await fetch(`https://serpapi.com/search.json?engine=google&num=6&hl=en&gl=uk&q=${encodeURIComponent(q)}&api_key=${encodeURIComponent(key)}`)).json();
+      if(j.error)throw new Error(j.error);
+      const out={engine:'google',results:(j.organic_results||[]).slice(0,6).map(r=>({title:r.title,url:r.link,snippet:r.snippet,date:r.date}))};
+      const ab=j.answer_box;if(ab)out.answer_box=ab.answer||ab.snippet||ab.result||undefined;
+      if(j.knowledge_graph?.description)out.knowledge=j.knowledge_graph.description;
+      return out;}catch(e){return{error:'Google search (SerpApi) failed: '+e.message};}}
+    try{const j=await (await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=5&format=json&origin=*&srsearch=${encodeURIComponent(q)}`)).json();
+      const res=(j.query?.search||[]).map(r=>({title:r.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(r.title.replace(/ /g,'_')),snippet:r.snippet.replace(/<[^>]+>/g,'').replace(/&quot;/g,'"').replace(/&amp;/g,'&')}));
+      return{engine:'wikipedia',note:'Only Wikipedia was searched (no SerpApi key saved), so very recent news may be missing.',results:res};}
+    catch(e){return{error:'Search failed: '+e.message};}},
+  open_webpage:async({url})=>{
+    if(!HAS_PROXY)return{error:'Opening pages only works inside the One AI of Dev app. Use the search snippets instead.'};
+    const r=await fetch('/dev_web/page?url='+encodeURIComponent(String(url||'')));return await r.json();}
+};
+const webSystem=()=>`\n\nYou can search the internet with web_search and read pages with open_webpage. Today is ${new Date().toISOString().slice(0,10)}. For anything about the present (news, prices, scores, weather, who holds a role, recent releases) search first instead of answering from memory, because your training data is out of date. Base the answer on what the search returned, and end with the sources you used as markdown links like [Site name](url).`;
+
+// ================= voice =================
+// Speech to text runs in the browser with Whisper (transformers.js). The model (~80 MB) downloads once, then works offline.
+// Replies are read aloud with the browser's built-in speech voices.
+let asr=null,rec=null,recChunks=[],recT0=0,recTimer=null;
+async function loadASR(){
+  if(asr)return asr;
+  toast('Loading the speech model (first time only, about 80 MB)...');
+  const {pipeline}=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js');
+  let last=0;
+  asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-base',{dtype:'q8',device:'wasm',
+    progress_callback:p=>{if(p.status==='progress'&&p.total>5e6&&Date.now()-last>800){last=Date.now();toast(`Downloading speech model ${Math.round(p.progress||0)}%`);}}});
+  return asr;
+}
+async function startRec(){
+  if(!navigator.mediaDevices?.getUserMedia){toast('This browser cannot record audio');return;}
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){toast('Microphone permission was blocked');return;}
+  loadASR().catch(()=>{});   // start downloading while the user speaks
+  recChunks=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>recChunks.push(e.data);
+  rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());clearInterval(recTimer);$('mic').textContent='⏳';
+    try{
+      const buf=await new Blob(recChunks).arrayBuffer();
+      const ctx=new AudioContext({sampleRate:16000});const audio=(await ctx.decodeAudioData(buf)).getChannelData(0);ctx.close();
+      if(audio.length<16000*0.4){toast('Too short, hold for a moment while speaking');return;}
+      const model=await loadASR();
+      const opt={task:'transcribe',chunk_length_s:30};if(S.vlang!=='auto')opt.language=S.vlang==='hi'?'hindi':'english';
+      const out=await model(audio,opt);const t=(out.text||'').trim();
+      if(!t||/^\[.*\]$/.test(t)){toast('I did not catch that, try again');return;}
+      $('inp').value=($('inp').value?$('inp').value+' ':'')+t;autoGrow();send();
+    }catch(e){toast('Speech recognition failed: '+e.message);}
+    finally{$('mic').textContent='🎤';}};
+  rec.start();recT0=Date.now();$('mic').classList.add('rec');
+  recTimer=setInterval(()=>{$('mic').textContent='■ '+Math.round((Date.now()-recT0)/1000)+'s';},250);
+}
+$('mic').onclick=()=>{if(rec&&rec.state==='recording'){rec.stop();$('mic').classList.remove('rec');}else startRec();};
+const plainText=t=>t.replace(/```[\s\S]*?```/g,' code block. ').replace(/`([^`]*)`/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/https?:\/\/\S+/g,'').replace(/[*_#>|]/g,'').replace(/\[\d+\]/g,'').replace(/\s+/g,' ').trim();
+function speak(text,force){
+  if(!('speechSynthesis' in window)){toast('This browser cannot speak');return;}
+  if(force&&speechSynthesis.speaking){speechSynthesis.cancel();return;}   // clicking 🔊 again stops it
+  speechSynthesis.cancel();const t=plainText(text||'').slice(0,2500);if(!t)return;
+  const u=new SpeechSynthesisUtterance(t);const vs=speechSynthesis.getVoices();
+  u.voice=vs.find(v=>/en-GB/i.test(v.lang)&&/natural|online/i.test(v.name))||vs.find(v=>/en-GB/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null;
+  speechSynthesis.speak(u);
+}
+const stopSpeaking=()=>{try{speechSynthesis.cancel();}catch(e){}};
+$('speak').checked=!!S.speak;$('speak').onchange=()=>{S.speak=$('speak').checked;save();if(!S.speak)stopSpeaking();};
+
 // ================= views & settings =================
 // ---- incognito, export, import, delete all ----
 $('incog').onclick=()=>{show('chat');newChat(true);toast('Incognito: this chat is not saved and disappears on reload');};
-function exportChats(){const data=JSON.stringify({app:'dev-local-ai',exported:new Date().toISOString(),chats:S.chats.filter(c=>!c.temp)},null,1);
+function exportChats(){const data=JSON.stringify({app:'dev-local-ai',exported:new Date().toISOString(),memory:S.memory,chats:S.chats.filter(c=>!c.temp).map(c=>({...c,messages:c.messages.map(m=>m.images?{...m,images:undefined,nimg:m.images.length}:m)}))},null,1);
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='dev_ai_chats_'+new Date().toISOString().slice(0,10)+'.json';a.click();toast('Chats exported');}
 function deleteAllChats(){if(!confirm('Delete ALL saved chats? This cannot be undone.'))return;S.chats=[];S.cur=null;save();newChat();renderMsgs();toast('All chats deleted');}
 $('s-export').onclick=exportChats;
@@ -853,17 +1024,19 @@ $('s-import').onclick=()=>$('s-file').click();
 $('s-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
   try{importChats(JSON.parse(await f.text()));}catch(err){toast('Not a valid chats file');}
   e.target.value='';};
-function importChats(j){const have=new Set(S.chats.map(c=>c.id));const add=(j.chats||[]).filter(c=>c&&c.id&&Array.isArray(c.messages)&&!have.has(c.id));
+function importChats(j){if(Array.isArray(j.memory))for(const x of j.memory)if(x&&x.text&&!S.memory.some(y=>y.text===x.text))S.memory.push(x);
+  const have=new Set(S.chats.map(c=>c.id));const add=(j.chats||[]).filter(c=>c&&c.id&&Array.isArray(c.messages)&&!have.has(c.id));
   S.chats=[...S.chats,...add];save();renderChats();toast(add.length+' chats imported');return add.length;}
 window.devApp={show:v=>show(v),exportChats,deleteAllChats,newChat,importChats};   // used by the One AI of Dev hub
 let currentView='chat';
 function show(v){currentView=v;for(const x of['chat','bench','eval','agent','setup'])$('v-'+x).style.display=x===v?'':'none';
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));$('comp').style.display=v==='chat'?'':'none';}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{if(!connected&&t.dataset.v!=='setup'){showSetup('noconn');return;}show(t.dataset.v);});
-function openSettings(){$('s-url').value=S.url;$('s-temp').value=S.temp;$('s-custom').value=S.custom;$('modal').style.display='flex';}
+function openSettings(){$('s-url').value=S.url;$('s-temp').value=S.temp;$('s-custom').value=S.custom;$('s-serp').value=serpKey();$('s-vlang').value=S.vlang||'en';$('s-usemem').checked=S.useMemory!==false;renderMem();$('modal').style.display='flex';}
 $('settings').onclick=e=>{e.preventDefault();openSettings();};
 $('s-cancel').onclick=()=>$('modal').style.display='none';
-$('s-save').onclick=()=>{S.url=$('s-url').value.trim()||S.url;S.temp=+$('s-temp').value||0;S.custom=$('s-custom').value;save();$('modal').style.display='none';connect();};
+$('s-save').onclick=()=>{S.url=$('s-url').value.trim()||S.url;S.temp=+$('s-temp').value||0;S.custom=$('s-custom').value;S.vlang=$('s-vlang').value;
+  try{const k=$('s-serp').value.trim();if(k)localStorage.setItem('finder_serpkey',k);else localStorage.removeItem('finder_serpkey');}catch(e){}save();$('modal').style.display='none';connect();};
 
 // ================= boot =================
 if(!S.chats.length||S.chats.every(c=>c.temp))newChat();else if(!chat())S.cur=S.chats.find(c=>!c.temp).id;
