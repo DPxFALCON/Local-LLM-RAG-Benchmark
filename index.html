@@ -244,7 +244,16 @@ try{Object.assign(S,JSON.parse(localStorage.getItem(LS)||'{}'));}catch(e){}
 // when this page is served by the ComfyUI extension (One AI of Dev), talk to Ollama through its same-origin proxy
 if(location.pathname.startsWith('/extensions/')&&/(localhost|127\.0\.0\.1):11434\/?$/.test(S.url))S.url='/dev_ollama';
 // photos are kept only for the current session (they would quickly fill browser storage); saved chats remember how many there were
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify({...S,chats:S.chats.filter(c=>!c.temp).map(c=>({...c,messages:c.messages.map(m=>m.images?{...m,images:undefined,nimg:m.images.length}:m)}))}));}catch(e){toast('Could not save: browser storage is full');}};
+const stripImgs=c=>({...c,messages:c.messages.map(m=>m.images?{...m,images:undefined,nimg:m.images.length}:m)});
+// Inside One AI of Dev, chats and memory live in one shared store on this PC (see "shared chat storage" below),
+// so every page and browser shows the same chats and a delete anywhere is a delete everywhere.
+const SHARED=location.pathname.startsWith('/extensions/');
+let storeRev=null;   // null until the first successful load from the shared store
+const save=()=>{try{
+    const keepLocal=!SHARED||storeRev===null;   // fall back to browser storage until the shared store has answered
+    localStorage.setItem(LS,JSON.stringify({...S,chats:keepLocal?S.chats.filter(c=>!c.temp).map(stripImgs):[],memory:keepLocal?S.memory:[]}));
+  }catch(e){toast('Could not save: browser storage is full');}
+  if(SHARED)scheduleSync();};
 let models=[],docs=[],busy=null,connected=false;
 const toast=t=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200);};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -397,7 +406,7 @@ function newChat(temp){const c={id:Date.now()+'',title:temp?'🕶 Incognito chat
 function renderChats(){
   $('chats').innerHTML=S.chats.map(c=>`<div class="ci ${c.id===S.cur?'on':''}" data-id="${c.id}"><span>${esc(c.title)}</span><span class="x" data-del="${c.id}">✕</span></div>`).join('');
 }
-$('chats').onclick=e=>{const d=e.target.dataset.del;if(d){S.chats=S.chats.filter(c=>c.id!==d);if(S.cur===d)S.cur=S.chats[0]?.id||null;if(!S.cur)newChat();save();renderChats();renderMsgs();return;}
+$('chats').onclick=e=>{const d=e.target.dataset.del;if(d){S.chats=S.chats.filter(c=>c.id!==d);storeDelete([d]);if(S.cur===d)S.cur=S.chats[0]?.id||null;if(!S.cur)newChat();save();renderChats();renderMsgs();return;}
   const el=e.target.closest('.ci');if(el){S.cur=el.dataset.id;save();renderChats();renderMsgs();show('chat');}};
 $('newchat').onclick=()=>{show('chat');newChat();};
 
@@ -1039,12 +1048,68 @@ function speak(text,force){
 const stopSpeaking=()=>{try{speechSynthesis.cancel();}catch(e){}};
 $('speak').checked=!!S.speak;$('speak').onchange=()=>{S.speak=$('speak').checked;save();if(!S.speak)stopSpeaking();};
 
+// ================= shared chat storage =================
+// The page keeps a copy of the chats in memory and syncs changes to /dev_store (a JSON file on this PC).
+// Every 4 seconds it checks the store's revision number; if another page changed something, it reloads.
+// Deleted chat ids are remembered by the store, so an old open tab can never bring a deleted chat back.
+const sentKey=c=>JSON.stringify({...stripImgs(c),updated:undefined});
+let sent=new Map(),sentMem='[]',syncTimer=null,syncing=false;
+function scheduleSync(){clearTimeout(syncTimer);syncTimer=setTimeout(doSync,500);}
+async function doSync(){
+  if(!SHARED||storeRev===null)return;
+  if(syncing){scheduleSync();return;}
+  const up=S.chats.filter(c=>!c.temp&&c.messages.length&&sent.get(c.id)!==sentKey(c));
+  const memJ=JSON.stringify(S.memory);
+  if(!up.length&&memJ===sentMem)return;
+  syncing=true;
+  try{const body={upsert:up.map(stripImgs)};if(memJ!==sentMem)body.memory=S.memory;
+    const r=await (await fetch('/dev_store/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    for(const c of up)sent.set(c.id,sentKey(c));sentMem=memJ;storeRev=r.rev;}
+  catch(e){}
+  syncing=false;
+}
+async function storeDelete(ids){   // ids = null means delete all
+  if(!SHARED)return;
+  try{const r=await (await fetch('/dev_store/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(ids?{delete:ids}:{delete_all:true})})).json();
+    if(ids)ids.forEach(i=>sent.delete(i));else sent.clear();storeRev=r.rev;}
+  catch(e){toast('Could not reach the shared store; deleted only on this page');}
+}
+async function pull(first){
+  const d=await (await fetch('/dev_store',{cache:'no-store'})).json();
+  const gone=new Set(d.deleted),srv=new Map(d.chats.map(c=>[c.id,c]));
+  const streaming=busy?S.cur:null;
+  const local=new Map(S.chats.map(c=>[c.id,c]));
+  const out=[];
+  for(const c of d.chats){
+    const l=local.get(c.id);
+    if(l&&l.id===streaming){out.push(l);continue;}
+    if(l)c.messages.forEach((m,k)=>{const lm=l.messages[k];if(lm&&lm.images&&lm.content===m.content)m.images=lm.images;});   // keep this session's photos
+    out.push(c);sent.set(c.id,sentKey(c));
+  }
+  // chats that exist only here: new, temporary (incognito) or never uploaded (first run = migration from browser storage)
+  const extra=S.chats.filter(c=>!srv.has(c.id)&&!gone.has(c.id)&&(c.temp||!c.messages.length||first||c.id===streaming||!sent.has(c.id)));
+  S.chats=[...extra,...out];
+  if(first&&!d.memory.length&&S.memory.length){sentMem='[]';}   // first run: upload memory saved in this browser
+  else{S.memory=d.memory;sentMem=JSON.stringify(d.memory);}
+  storeRev=d.rev;
+  const curGone=!S.chats.some(c=>c.id===S.cur);
+  if(curGone){S.cur=S.chats.find(c=>!c.temp)?.id||null;if(!S.cur)newChat();}
+  renderChats();if(!busy)renderMsgs();
+  save();
+}
+async function pollStore(){
+  if(!SHARED||syncing||storeRev===null)return;
+  try{const {rev}=await (await fetch('/dev_store/rev',{cache:'no-store'})).json();if(rev!==storeRev)await pull(false);}catch(e){}
+}
+if(SHARED){pull(true).catch(()=>toast('Shared chat storage not available, using this browser only'));setInterval(pollStore,4000);
+  addEventListener('focus',pollStore);}
+
 // ================= views & settings =================
 // ---- incognito, export, import, delete all ----
 $('incog').onclick=()=>{show('chat');newChat(true);toast('Incognito: this chat is not saved and disappears on reload');};
 function exportChats(){const data=JSON.stringify({app:'dev-local-ai',exported:new Date().toISOString(),memory:S.memory,chats:S.chats.filter(c=>!c.temp).map(c=>({...c,messages:c.messages.map(m=>m.images?{...m,images:undefined,nimg:m.images.length}:m)}))},null,1);
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='dev_ai_chats_'+new Date().toISOString().slice(0,10)+'.json';a.click();toast('Chats exported');}
-function deleteAllChats(){if(!confirm('Delete ALL saved chats? This cannot be undone.'))return;S.chats=[];S.cur=null;save();newChat();renderMsgs();toast('All chats deleted');}
+function deleteAllChats(){if(!confirm('Delete ALL saved chats? This cannot be undone.'))return;storeDelete(null);S.chats=[];S.cur=null;save();newChat();renderMsgs();toast('All chats deleted');}
 $('s-export').onclick=exportChats;
 $('s-delall').onclick=()=>{$('modal').style.display='none';deleteAllChats();};
 $('s-import').onclick=()=>$('s-file').click();
