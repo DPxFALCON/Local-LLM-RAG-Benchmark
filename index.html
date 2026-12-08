@@ -277,6 +277,32 @@ async function embed(texts){
   return out;
 }
 
+// If the Ollama runner crashes while loading a model (usually not enough free GPU memory on an 8 GB card),
+// free the GPU and try once more: unload every Ollama model, and ask ComfyUI to unload its image models.
+const isRunnerCrash=e=>/llama-server process has terminated|runner process has terminated|CUDA error|out of memory|failed to initialize the context/i.test(e?.message||'');
+async function freeGPU(){
+  try{const ps=await (await api('/api/ps')).json();for(const m of ps.models||[])await api('/api/generate',{model:m.name,keep_alive:0}).catch(()=>{});}catch(e){}
+  if(location.pathname.startsWith('/extensions/'))try{await fetch('/free',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({unload_models:true,free_memory:true})});}catch(e){}
+  await new Promise(r=>setTimeout(r,1500));
+}
+// If it still crashes, run part of the model on the CPU: fewer layers on the GPU (slower, but it loads).
+// Seen with gemma4:12b (7.5 GB) on an 8 GB card when other programs hold some GPU memory.
+const gpuLayers={};
+const optFor=(model,o)=>gpuLayers[model]?{...(o||{}),num_gpu:gpuLayers[model]}:(o||{});
+async function withRecovery(fn,onRetry,model){
+  try{return await fn();}
+  catch(e){
+    if(!isRunnerCrash(e)||e.name==='AbortError')throw e;
+    onRetry&&onRetry();await freeGPU();
+    try{return await fn();}
+    catch(e2){
+      if(!isRunnerCrash(e2)||!model)throw e2;
+      for(const n of [40,28]){gpuLayers[model]=n;toast(`Running part of ${model} on the CPU (slower) so it fits in GPU memory`);
+        try{return await fn();}catch(e3){if(!isRunnerCrash(e3))throw e3;}}
+      delete gpuLayers[model];throw e2;}
+  }
+}
+
 // ================= connection =================
 async function connect(){
   try{
@@ -428,6 +454,7 @@ async function send(){
   const useWeb=$('webmode').checked,useAgent=useWeb||$('agentmode').checked;
   const hasImg=c.messages.some(m=>m.images?.length);
   const model=await pickModel([...(hasImg?['vision']:[]),...(useAgent?['tools']:[])]);
+  if(useAgent&&/llama3\.2/i.test(model)&&!send.warned){send.warned=true;toast('Tip: llama3.2 is weak at tools (44% in the agent benchmark). qwen3.5:4b does much better.');}
   const bot={role:'assistant',content:'',thinking:'',model};c.messages.push(bot);
   renderMsgs();
   const idx=c.messages.length-1,node=()=>$('msgs').querySelector(`.m.bot[data-i="${idx}"]`);
@@ -455,12 +482,12 @@ async function send(){
     const history=c.messages.slice(0,-1).slice(-20).map(toHist);
     const t0=performance.now();let ttft=null,pending=false;
     const paint=()=>{pending=false;if(finished)return;const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}};
-    const fin=await streamChat({model,messages:[{role:'system',content:system},...history],options:{temperature:+S.temp}},j=>{
+    const fin=await withRecovery(()=>streamChat({model,messages:[{role:'system',content:system},...history],options:optFor(model,{temperature:+S.temp})},j=>{
       const piece=(j.message?.content||'')+(j.message?.thinking||'');
       if(piece&&ttft===null)ttft=(performance.now()-t0)/1000;
       bot.content+=j.message?.content||'';bot.thinking+=j.message?.thinking||'';
       if(!pending){pending=true;requestAnimationFrame(paint);}
-    },busy.signal);
+    },busy.signal),()=>toast('Not enough GPU memory, freeing it and retrying...'),model);
     if(fin&&fin.eval_count)bot.stats={tps:fin.eval_count/(fin.eval_duration/1e9),tokens:fin.eval_count,ttft:ttft??0,load:(fin.load_duration||0)/1e9};
   }catch(e){
     if(e&&e.agentDone){}
@@ -701,7 +728,7 @@ async function runAgent({model,system,history,tools,impl,signal,onStep}){
   for(let step=0;step<MAX_STEPS;step++){
     const body={model,messages,tools,stream:false,options:{temperature:0,num_ctx:8192},keep_alive:'5m'};
     let j;
-    try{j=await (await api('/api/chat',noThink?{...body,think:false}:body,signal)).json();}
+    try{j=await withRecovery(async()=>{const b={...body,options:optFor(model,body.options)};return (await api('/api/chat',noThink?{...b,think:false}:b,signal)).json();},()=>toast('Not enough GPU memory, freeing it and retrying...'),model);}
     catch(e){if(noThink&&/think/i.test(e.message)){noThink=false;step--;continue;}throw e;}
     const msg=j.message||{role:'assistant',content:''};
     messages.push(msg);
@@ -964,7 +991,7 @@ const WEB_IMPL={
     if(!HAS_PROXY)return{error:'Opening pages only works inside the One AI of Dev app. Use the search snippets instead.'};
     const r=await fetch('/dev_web/page?url='+encodeURIComponent(String(url||'')));return await r.json();}
 };
-const webSystem=()=>`\n\nYou can search the internet with web_search and read pages with open_webpage. Today is ${new Date().toISOString().slice(0,10)}. For anything about the present (news, prices, scores, weather, who holds a role, recent releases) search first instead of answering from memory, because your training data is out of date. Base the answer on what the search returned, and end with the sources you used as markdown links like [Site name](url).`;
+const webSystem=()=>`\n\nYou can search the internet with web_search and read pages with open_webpage. Today is ${new Date().toISOString().slice(0,10)}. For anything about the present (news, prices, scores, weather, who holds a role, recent releases) search first instead of answering from memory, because your training data is out of date. Base the answer on what the search returned, and end with the sources you used as markdown links like [Site name](url). Only list sources whose URL appeared in a tool result in this conversation; never invent a source. If the results do not answer the question, say so.`;
 
 // ================= voice =================
 // Speech to text runs in the browser with Whisper (transformers.js). The model (~80 MB) downloads once, then works offline.
