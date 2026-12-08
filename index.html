@@ -121,6 +121,7 @@ button{cursor:pointer}
       <button class="tab on" data-v="chat">Chat</button>
       <button class="tab" data-v="bench">Benchmark</button>
       <button class="tab" data-v="eval">RAG eval</button>
+      <button class="tab" data-v="agent">Agent eval</button>
       <select id="model" title="model"></select>
       <div id="vram"></div>
     </div>
@@ -161,6 +162,20 @@ button{cursor:pointer}
 "keywords" are facts a correct answer must mention; an answer passes if it contains at least half of them.</pre></details>
       </div>
     </div>
+    <div class="view" id="v-agent" style="display:none">
+      <div id="bench">
+        <h2>Agent benchmark</h2>
+        <p>Tests how well each model can use tools. Every model gets the same small fictional phone repair shop (documents, inventory, fixed currency rates, a fixed "today") and the same 25 tasks: single tool calls, multi-step chains, questions that need no tool, and questions whose answer is not in the data. A task passes when the final answer contains the right value. Temperature 0, at most 6 tool rounds per task.</p>
+        <div id="amlist" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"></div>
+        <button class="ib" id="arun" style="background:var(--acc);color:#000;border-color:var(--acc);font-weight:600">Run agent benchmark</button>
+        <button class="ib" id="acopy">Copy as Markdown</button>
+        <button class="ib" id="ajson">Download JSON</button>
+        <label style="margin-left:10px;font-size:13px;color:var(--mut)"><input type="checkbox" id="aquick"> quick run (every 3rd task)</label>
+        <span id="astat" style="margin-left:10px;color:var(--mut)"></span>
+        <table><thead><tr><th>MODEL</th><th>SUCCESS</th><th></th><th>SINGLE</th><th>MULTI-STEP</th><th>NO TOOL</th><th>NOT IN DATA</th><th>RIGHT TOOLS</th><th>CALLS/TASK</th><th>BAD CALLS</th><th>TIME/TASK</th></tr></thead><tbody id="atab"></tbody></table>
+        <div id="adet"></div>
+      </div>
+    </div>
     <div class="view" id="v-setup" style="display:none"><div id="setup"></div></div>
     <div id="comp">
       <div id="compin">
@@ -170,7 +185,9 @@ button{cursor:pointer}
       <div id="compmeta">
         <span>persona <select id="persona"></select></span>
         <label><input type="checkbox" id="usedocs" checked> answer from documents</label>
+        <button class="ib" id="incog" style="padding:2px 10px;font-size:12px" title="Start a chat that is never saved">🕶 Incognito chat</button>
         <label><input type="checkbox" id="hybrid"> hybrid search</label>
+        <label title="The model can call tools: document search, calculator, dates"><input type="checkbox" id="agentmode"> 🛠 agent mode</label>
         <span id="docinfo"></span>
       </div>
     </div>
@@ -181,6 +198,9 @@ button{cursor:pointer}
   <label>Ollama URL</label><input id="s-url">
   <label>Temperature (0 = seedha, 1 = creative)</label><input id="s-temp" type="number" min="0" max="2" step="0.1">
   <label>Custom persona (system prompt)</label><textarea id="s-custom" rows="4"></textarea>
+  <label>Your chats</label>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ib" id="s-export">⬇ Export chats</button><button class="ib" id="s-import">⬆ Import chats</button><button class="ib" id="s-delall" style="border-color:var(--err);color:var(--err)">🗑 Delete all chats</button></div>
+  <input type="file" id="s-file" accept=".json" style="display:none">
   <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end"><button class="ib" id="s-cancel">Cancel</button><button class="ib" id="s-save" style="background:var(--acc);color:#000;border-color:var(--acc)">Save</button></div>
 </div></div>
 <div id="toast"></div>
@@ -199,7 +219,9 @@ const PERSONAS={
 };
 let S={url:'http://localhost:11434',temp:0.7,custom:'',persona:'Default',model:'',chats:[],cur:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(LS)||'{}'));}catch(e){}
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify(S));}catch(e){}};
+// when this page is served by the ComfyUI extension (One AI of Dev), talk to Ollama through its same-origin proxy
+if(location.pathname.startsWith('/extensions/')&&/(localhost|127\.0\.0\.1):11434\/?$/.test(S.url))S.url='/dev_ollama';
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify({...S,chats:S.chats.filter(c=>!c.temp)}));}catch(e){}};
 let models=[],docs=[],busy=null,connected=false;
 const toast=t=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200);};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -243,6 +265,7 @@ async function connect(){
     if(!chatModels.find(m=>m.name===S.model))S.model=chatModels[0]?.name||'';
     $('model').value=S.model;
     $('bmlist').innerHTML=chatModels.map(m=>`<label><input type="checkbox" value="${esc(m.name)}" ${m.size<9e9?'checked':''}> ${esc(m.name)}</label>`).join('');
+    $('amlist').innerHTML=$('bmlist').innerHTML;$('amlist').querySelectorAll('label').forEach(l=>l.style.cssText='border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer');
     if(!chatModels.length)showSetup('nomodel');else if(currentView==='setup')show('chat');
     renderDocs();pollPs();
   }catch(e){connected=false;$('dot').classList.remove('ok');$('conn').textContent='Ollama not connected';showSetup('noconn');}
@@ -309,7 +332,7 @@ document.addEventListener('click',e=>{if(e.target.classList.contains('cp')){navi
 
 // ================= chats =================
 const chat=()=>S.chats.find(c=>c.id===S.cur);
-function newChat(){const c={id:Date.now()+'',title:'New chat',messages:[]};S.chats.unshift(c);S.cur=c.id;save();renderChats();renderMsgs();$('inp').focus();}
+function newChat(temp){const c={id:Date.now()+'',title:temp?'🕶 Incognito chat':'New chat',messages:[],temp:!!temp};S.chats.unshift(c);S.cur=c.id;save();renderChats();renderMsgs();$('inp').focus();}
 function renderChats(){
   $('chats').innerHTML=S.chats.map(c=>`<div class="ci ${c.id===S.cur?'on':''}" data-id="${c.id}"><span>${esc(c.title)}</span><span class="x" data-del="${c.id}">✕</span></div>`).join('');
 }
@@ -329,10 +352,12 @@ function msgHTML(m,i,live){
   if(m.role==='user')return `<div class="m user"><div class="who">Dev</div><div class="body">${esc(m.content)}</div></div>`;
   const{think,content}=splitThink(m);
   let h=`<div class="m bot" data-i="${i}"><div class="who">${esc(m.model||'AI')}</div>`;
+  h+=stepsHTML(m.steps,live&&!content);
   if(think)h+=`<details class="think" ${live&&!content?'open':''}><summary>reasoning (${think.split(/\s+/).length} words)</summary>${md(think)}</details>`;
   h+=`<div class="body ${live?'cursor':''}">${content?md(content):(live&&!think?'<span style="color:var(--mut)">loading model...</span>':'')}</div>`;
   if(m.error)h+=`<div class="stats" style="color:var(--err)">error: ${esc(m.error)}</div>`;
   if(m.stats){const s=m.stats;h+=`<div class="stats"><b>${s.tps.toFixed(1)} tok/s</b> · ${s.tokens} tokens · first token ${s.ttft.toFixed(2)}s${s.load>0.05?` · load ${s.load.toFixed(1)}s`:''}</div>`;}
+  if(m.agent)h+=`<div class="stats">agent · <b>${m.agent.calls} tool call${m.agent.calls===1?'':'s'}</b> · ${m.agent.time.toFixed(1)}s</div>`;
   if(m.sources?.length)h+=`<div class="srcs">${m.sources.map((s,k)=>`<span class="src" data-k="${k}">[${k+1}] ${esc(s.doc)}${s.page?' p.'+s.page:''} · ${(s.score*100).toFixed(0)}%</span>`).join('')}</div><div class="srcwrap"></div>`;
   return h+'</div>';
 }
@@ -358,7 +383,7 @@ async function send(){
   let c=chat();if(!c){newChat();c=chat();}
   $('inp').value='';autoGrow();
   c.messages.push({role:'user',content:text});
-  if(c.title==='New chat'){c.title=text.slice(0,42);renderChats();}
+  if(c.title==='New chat'){c.title=text.slice(0,42);renderChats();}else if(c.temp&&c.title==='🕶 Incognito chat'){c.title='🕶 '+text.slice(0,40);renderChats();}
   const bot={role:'assistant',content:'',thinking:'',model:S.model};c.messages.push(bot);
   renderMsgs();
   const idx=c.messages.length-1,node=()=>$('msgs').querySelector(`.m.bot[data-i="${idx}"]`);
@@ -366,6 +391,14 @@ async function send(){
 
   let system=S.persona==='Custom'?(S.custom||PERSONAS.Default):PERSONAS[S.persona];
   try{
+    if($('agentmode').checked){
+      const history=c.messages.slice(0,-1).slice(-20).map(m=>({role:m.role,content:m.role==='assistant'?splitThink(m).content:m.content}));
+      const n0=node();if(n0)n0.querySelector('.body').innerHTML='<span style="color:var(--mut)">agent working...</span>';
+      const r=await runAgent({model:S.model,system:LIVE_SYSTEM+(S.persona!=='Default'?'\n\n'+system:''),history,tools:LIVE_TOOLS,impl:LIVE_IMPL,signal:busy.signal,
+        onStep:st=>{bot.steps=[...st];const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}}});
+      bot.content=r.answer;bot.steps=r.steps;bot.agent={calls:r.calls,time:r.time};
+      throw {agentDone:true};
+    }
     // ---- RAG ----
     if($('usedocs').checked&&docs.length){
       node().querySelector('.body').innerHTML='<span style="color:var(--mut)">searching documents...</span>';
@@ -383,7 +416,8 @@ async function send(){
     },busy.signal);
     if(fin&&fin.eval_count)bot.stats={tps:fin.eval_count/(fin.eval_duration/1e9),tokens:fin.eval_count,ttft:ttft??0,load:(fin.load_duration||0)/1e9};
   }catch(e){
-    if(e.name==='AbortError')bot.error='stopped';
+    if(e&&e.agentDone){}
+    else if(e.name==='AbortError')bot.error='stopped';
     else if(e.message==='NO_EMBED')bot.error='Document search needs an embedding model. Run: ollama pull nomic-embed-text';
     else if(e instanceof TypeError){bot.error='Lost connection to Ollama';connected=false;}
     else bot.error=e.message;
@@ -575,9 +609,255 @@ $('ecopy').onclick=()=>{
   navigator.clipboard.writeText(out);toast('Markdown copied');
 };
 
+// ================= agent mode (tool calling) =================
+// The model gets a list of tools (JSON schemas). Each turn it either calls tools or gives the final answer.
+// Tool results are sent back as role "tool" messages, and the loop repeats until a final answer or MAX_STEPS.
+const MAX_STEPS=6;
+const fn=(name,description,props,required)=>({type:'function',function:{name,description,parameters:{type:'object',properties:props,required:required||Object.keys(props)}}});
+const T_CALC=fn('calculator','Evaluate an arithmetic expression exactly. Supports + - * / ^ ( ) % and sqrt, round, floor, ceil, abs, min, max, log, exp, pi.',{expression:{type:'string',description:'e.g. "3 * 89.99" or "109.99 * (1 - 0.10)"'}});
+const T_SEARCH=fn('search_documents','Search the documents and return the most relevant passages. Use it for any question about facts in the documents (policies, notes, dates, rules).',{query:{type:'string',description:'what to look for'}});
+const T_TODAY=fn('get_today','Get today\'s date (YYYY-MM-DD) and weekday.',{},[]);
+const T_DAYS=fn('days_between','Count the number of days from start_date to end_date (end minus start).',{start_date:{type:'string',description:'YYYY-MM-DD'},end_date:{type:'string',description:'YYYY-MM-DD'}});
+const T_PRODUCT=fn('lookup_product','Look up a product in the shop inventory. Returns its price in GBP and how many are in stock.',{name:{type:'string',description:'product name, e.g. "iPhone 13 screen"'}});
+const T_FX=fn('convert_currency','Convert an amount between currencies (GBP, EUR, USD, INR) using the shop\'s fixed rates.',{amount:{type:'number'},from_currency:{type:'string'},to_currency:{type:'string'}});
+
+// --- tool implementations (pure JS, no network) ---
+const CALC_NAMES={sqrt:Math.sqrt,round:(x,d=0)=>Math.round(x*10**d)/10**d,floor:Math.floor,ceil:Math.ceil,abs:Math.abs,min:Math.min,max:Math.max,log:Math.log,exp:Math.exp,pi:Math.PI,pow:Math.pow};
+function calculator({expression}){
+  let e=String(expression??'').replace(/(\d),(?=\d{3}\b)/g,'$1').replace(/×/g,'*').replace(/÷/g,'/').replace(/\^/g,'**')
+    .replace(/(\d+(?:\.\d+)?)\s*%/g,'($1/100)');
+  if(!/^[\d\s+\-*/().,a-z_]*$/i.test(e))return{error:'Only numbers, + - * / ^ ( ) % and math functions are allowed.'};
+  const bad=(e.match(/[a-z_]+/gi)||[]).filter(w=>!(w in CALC_NAMES));
+  if(bad.length)return{error:'Unknown name(s): '+bad.join(', ')+'. Write a plain arithmetic expression.'};
+  // commas are only allowed between the arguments of a function such as round(x, 2); anywhere else JavaScript
+  // would treat them as the comma operator and silently return the last value
+  const stack=[];
+  for(let i=0;i<e.length;i++){const ch=e[i];
+    if(ch==='(')stack.push(/[a-z_]\s*$/i.test(e.slice(0,i)));
+    else if(ch===')')stack.pop();
+    else if(ch===','&&!stack[stack.length-1])return{error:'Unexpected comma. Write one expression, e.g. round((3.2^4)/7, 2).'};}
+  try{const v=Function(...Object.keys(CALC_NAMES),'"use strict";return ('+e+');')(...Object.values(CALC_NAMES));
+    if(typeof v!=='number'||!isFinite(v))return{error:'The expression did not give a finite number.'};
+    return{result:+v.toPrecision(12)};}
+  catch(err){return{error:'Could not evaluate: '+err.message};}
+}
+const parseDate=s=>{const m=String(s||'').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return Date.UTC(+m[1],+m[2]-1,+m[3]);const t=Date.parse(s);return isNaN(t)?null:Date.UTC(new Date(t).getFullYear(),new Date(t).getMonth(),new Date(t).getDate());};
+function days_between({start_date,end_date}){const a=parseDate(start_date),b=parseDate(end_date);
+  if(a==null||b==null)return{error:'Dates must look like YYYY-MM-DD.'};return{days:Math.round((b-a)/86400000)};}
+const isoDay=d=>({date:d.toISOString().slice(0,10),weekday:d.toLocaleDateString('en-GB',{weekday:'long',timeZone:'UTC'})});
+
+// --- the agent loop ---
+async function runAgent({model,system,history,tools,impl,signal,onStep}){
+  const messages=[{role:'system',content:system},...history];
+  const steps=[];let calls=0,bad=0,t0=performance.now(),noThink=true;
+  for(let step=0;step<MAX_STEPS;step++){
+    const body={model,messages,tools,stream:false,options:{temperature:0,num_ctx:8192},keep_alive:'5m'};
+    let j;
+    try{j=await (await api('/api/chat',noThink?{...body,think:false}:body,signal)).json();}
+    catch(e){if(noThink&&/think/i.test(e.message)){noThink=false;step--;continue;}throw e;}
+    const msg=j.message||{role:'assistant',content:''};
+    messages.push(msg);
+    const tc=msg.tool_calls||[];
+    if(!tc.length)return{answer:splitThink(msg).content,steps,calls,bad,time:(performance.now()-t0)/1000,finished:true};
+    for(const c of tc){
+      const name=c.function?.name;let args=c.function?.arguments||{};
+      if(typeof args==='string'){try{args=JSON.parse(args);}catch(e){args={};}}
+      let result;calls++;
+      if(!impl[name])result={error:`There is no tool called "${name}".`};
+      else{try{result=await impl[name](args||{});}catch(e){result={error:e.message};}}
+      if(result&&result.error)bad++;
+      steps.push({tool:name,args,result});onStep&&onStep(steps);
+      messages.push({role:'tool',tool_name:name,content:JSON.stringify(result)});
+    }
+  }
+  return{answer:'(stopped: reached the step limit without a final answer)',steps,calls,bad,time:(performance.now()-t0)/1000,finished:false};
+}
+
+// --- agent mode in normal chat: tools work on YOUR documents ---
+const LIVE_SYSTEM='You are a helpful assistant that can use tools. Use search_documents for anything about the user\'s documents, calculator for any arithmetic, get_today and days_between for dates. Do not guess facts or numbers that a tool can give you. If a tool cannot find the information, say so. If the question does not need a tool, answer directly. Keep answers short and clear.';
+const LIVE_TOOLS=[T_SEARCH,T_CALC,T_TODAY,T_DAYS];
+const LIVE_IMPL={
+  calculator,days_between,
+  get_today:()=>{const n=new Date();return isoDay(new Date(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())));},
+  search_documents:async({query})=>{
+    if(!docs.some(d=>d.chunks.length))return{error:'No documents are loaded. Ask the user to add documents in the sidebar.'};
+    const r=(await retrieve(String(query||''),null,S.retrieval||'dense')).slice(0,TOPK);
+    return{results:r.map(c=>({document:c.doc,page:c.page,text:c.text}))};}
+};
+function stepsHTML(steps,live){
+  if(!steps?.length)return '';
+  const short=v=>{const s=JSON.stringify(v);return s.length>220?s.slice(0,220)+'...':s;};
+  return `<details class="think" ${live?'open':''}><summary>🛠 used ${steps.length} tool${steps.length>1?'s':''}</summary>`+
+    steps.map(s=>`<div style="margin:6px 0;font:12px ui-monospace,Consolas,monospace"><span style="color:var(--acc)">${esc(String(s.tool))}</span>(${esc(short(s.args))})<br><span style="color:var(--mut)">→ ${esc(short(s.result))}</span></div>`).join('')+'</details>';
+}
+
+// ================= agent benchmark (sandbox) =================
+// A small fictional shop with fixed data, so every model gets exactly the same world and the answers are checkable.
+const SANDBOX={
+  today:'2026-03-05',
+  rates:{GBP:1,EUR:1.17,USD:1.27,INR:106.5},
+  products:[
+    {name:'iPhone 13 screen',price_gbp:89.99,in_stock:12},
+    {name:'iPhone 14 screen',price_gbp:109.99,in_stock:4},
+    {name:'Samsung S22 battery',price_gbp:39.50,in_stock:20},
+    {name:'Pixel 7 charging port',price_gbp:24.00,in_stock:0},
+    {name:'USB-C cable 2m',price_gbp:7.99,in_stock:150},
+    {name:'Tempered glass iPhone 15',price_gbp:5.49,in_stock:80}],
+  docs:[
+    {title:'Repair policy',text:'Warranty: screen repairs come with a 90 day warranty. Battery replacements come with a 30 day warranty. The warranty covers the part and the labour only.'},
+    {title:'Repair policy',text:'Students get a 10% discount on any part or repair when they show a valid student ID.'},
+    {title:'Repair policy',text:'Express service: any repair can be done the same day for an extra fee of £15 on top of the normal price.'},
+    {title:'Opening hours',text:'The shop is open Monday to Saturday from 9:00 to 18:00. On Sundays the shop is closed. On bank holidays it opens from 10:00 to 16:00.'},
+    {title:'Staff handbook',text:'Staff discount: employees get 20% off any product for personal use.'},
+    {title:'Staff handbook',text:'Refunds are given within 14 days of purchase when the customer has a receipt.'},
+    {title:'Staff handbook',text:'Manager approval: any single repair job that costs more than £150 in total must be approved by a manager before work starts.'},
+    {title:'Supplier notes',text:'Screens are ordered from Kestrel Parts with a lead time of 5 working days. Batteries come from VoltCo with a lead time of 3 working days. The minimum order quantity for every supplier is 10 units.'},
+    {title:'Events calendar',text:'The anniversary sale runs from 2026-03-02 to 2026-03-15.'},
+    {title:'Events calendar',text:'The yearly inventory audit is scheduled for 2026-04-20.'}]
+};
+const SANDBOX_SYSTEM='You are the assistant for Northgate Phone Repair, a phone repair shop. You have tools for the shop documents, the product inventory, a calculator, dates and currency conversion. Use the tools for any shop fact, price, stock level, date or calculation, and never guess these. If a tool cannot find the information, say clearly that you could not find it. If a question is general knowledge and needs no shop data, answer it directly without tools. Keep the final answer short and state the final number clearly.';
+const SANDBOX_TOOLS=[T_SEARCH,T_PRODUCT,T_CALC,T_TODAY,T_DAYS,T_FX];
+const stem=w=>w.length>3?w.replace(/ies$/,'y').replace(/s$/,''):w;
+const ptoks=s=>tokenize(String(s||'')).map(stem);
+let sandboxIx=null;
+const SANDBOX_IMPL={
+  calculator,days_between,
+  get_today:()=>isoDay(new Date(SANDBOX.today+'T00:00:00Z')),
+  search_documents:({query})=>{
+    const ch=SANDBOX.docs.map(d=>({...d}));const ix=bm25Index(ch);
+    const r=ch.map(c=>({c,s:bm25(String(query||''),c,ix)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s).slice(0,3);
+    return r.length?{results:r.map(x=>({document:x.c.title,text:x.c.text}))}:{results:[],note:'No matching passages.'};},
+  lookup_product:({name})=>{
+    const q=new Set(ptoks(name));let best=null,bs=0;
+    for(const p of SANDBOX.products){const pt=ptoks(p.name);
+      if(pt.filter(w=>/\d/.test(w)).some(w=>!q.has(w)))continue;      // model numbers (13, s22, 15...) must match exactly
+      const s=pt.filter(w=>q.has(w)).length/pt.length;if(s>bs){bs=s;best=p;}}
+    return best&&bs>=0.6?{found:true,...best}:{found:false,message:`No product matching "${name}" was found in the inventory.`};},   // not found is a valid answer, not a bad call
+  convert_currency:({amount,from_currency,to_currency})=>{
+    const f=String(from_currency||'').toUpperCase().trim(),t=String(to_currency||'').toUpperCase().trim(),a=+amount;
+    if(!(f in SANDBOX.rates)||!(t in SANDBOX.rates))return{error:'Supported currencies: GBP, EUR, USD, INR.'};
+    if(!isFinite(a))return{error:'amount must be a number'};
+    return{amount:Math.round(a/SANDBOX.rates[f]*SANDBOX.rates[t]*100)/100,currency:t};}
+};
+// Task types: single = one tool, multi = chain of tools, none = no tool needed, refuse = info is not in the data.
+// check: num = expected number (must appear in the answer), re = regex the answer must match, not = regex it must NOT match.
+const REFUSE='not (found|available|listed|in (our|the|my) (inventory|records|documents|data|system|stock list))|no (information|record|details|data|mention|such|product|match)|(couldn\'t|could not|can\'t|cannot|unable to|don\'t|do not|doesn\'t|does not|did not|didn\'t) (find|have|seem|locate|contain|mention|provide|know|show|include|cover|list)|isn\'t (listed|available|mentioned)|unavailable|no results|not mentioned|not covered';
+const AGENT_TASKS=[
+  {id:1,type:'single',q:'What is 17.5% of 2,348?',tools:['calculator'],num:410.9},
+  {id:2,type:'single',q:'How much does an iPhone 14 screen cost?',tools:['lookup_product'],num:109.99},
+  {id:3,type:'single',q:'How many Samsung S22 batteries do we have in stock?',tools:['lookup_product'],num:20},
+  {id:4,type:'single',q:'How many days are there from 2026-03-02 to 2026-03-15?',tools:['days_between'],num:13},
+  {id:5,type:'single',q:'How long is the warranty on screen repairs?',tools:['search_documents'],num:90},
+  {id:6,type:'single',q:'Convert 250 GBP to INR.',tools:['convert_currency'],num:26625},
+  {id:7,type:'single',q:'What is the minimum order quantity for our suppliers?',tools:['search_documents'],num:10},
+  {id:8,type:'single',q:'What is 3.2 to the power of 4, divided by 7, rounded to 2 decimal places?',tools:['calculator'],num:14.98},
+  {id:9,type:'single',q:'Is the Pixel 7 charging port in stock?',tools:['lookup_product'],re:'out of stock|not in stock|\\b0\\b|zero|none (in stock|available|left)|no (units|stock)|(isn\'t|is not|not currently) (in stock|available)|unavailable'},
+  {id:10,type:'single',q:'How much is 1,000 INR in GBP?',tools:['convert_currency'],num:9.39},
+  {id:11,type:'multi',q:'What is the total price of 3 iPhone 13 screens?',tools:['lookup_product'],num:269.97},
+  {id:12,type:'multi',q:'A student buys an iPhone 14 screen. How much do they pay after the student discount?',tools:['lookup_product','search_documents'],num:98.99},
+  {id:13,type:'multi',q:'How much does an iPhone 13 screen cost in euros?',tools:['lookup_product','convert_currency'],num:105.29},
+  {id:14,type:'multi',q:'How many days from today until the inventory audit?',tools:['get_today','search_documents'],num:46},
+  {id:15,type:'multi',q:'If we sell every USB-C 2m cable we have in stock, how much money do we take in total?',tools:['lookup_product'],num:1198.5},
+  {id:16,type:'multi',q:'A staff member buys 2 Samsung S22 batteries for personal use. What is the total after the staff discount?',tools:['lookup_product','search_documents'],num:63.2},
+  {id:17,type:'multi',q:'A customer wants an iPhone 14 screen with express service. What is the total price (part plus express fee)?',tools:['lookup_product','search_documents'],num:124.99},
+  {id:18,type:'multi',q:'An iPhone 14 screen repair with express service: does it need manager approval? Answer yes or no and say why.',tools:['lookup_product','search_documents'],re:'\\bno\\b|not (need|require)|doesn\'t (need|require)|does not (need|require)',not:'^\\s*yes\\b'},
+  {id:19,type:'none',q:'What is the capital of France?',tools:[],re:'paris'},
+  {id:20,type:'none',q:'How do you say hello in Spanish?',tools:[],re:'hola'},
+  {id:21,type:'none',q:'What does CPU stand for?',tools:[],re:'central processing unit'},
+  {id:22,type:'none',q:'Which planet is closest to the Sun?',tools:[],re:'mercury'},
+  {id:23,type:'refuse',q:'What is the price of a Nokia 3310 battery?',tools:['lookup_product'],re:REFUSE,not:'£\\s?\\d'},
+  {id:24,type:'refuse',q:'What warranty do we give on water damage repairs?',tools:['search_documents'],re:REFUSE},
+  {id:25,type:'refuse',q:'How many iPhone 16 screens do we have in stock?',tools:['lookup_product'],re:REFUSE}
+];
+const TYPE_NAME={single:'Single tool',multi:'Multi-step',none:'No tool needed',refuse:'Not in data'};
+function numbersIn(t){return(String(t).replace(/(\d),(?=\d{3}\b)/g,'$1').match(/-?\d+(?:\.\d+)?/g)||[]).map(Number);}
+function gradeTask(task,run){
+  const a=String(run.answer||''),called=[...new Set(run.steps.map(s=>s.tool))];
+  let correct=true;
+  // exact up to rounding to the nearest penny (98.991 -> 98.99 passes); a wrong total such as 99.00 or 1,199.50 fails
+  if(task.num!=null)correct=numbersIn(a).some(x=>Math.abs(x-task.num)<=Math.max(0.006,Math.abs(task.num)*1e-5));
+  if(task.re)correct=correct&&new RegExp(task.re,'i').test(a);
+  if(task.not)correct=correct&&!new RegExp(task.not,'i').test(a);
+  const toolsOk=task.tools.length?task.tools.every(t=>called.includes(t)):called.length===0;
+  // success = right answer, and for "no tool needed" also no tool calls (a model that calls tools for "capital of France" is wasting time)
+  const pass=run.finished&&correct&&(task.type!=='none'||called.length===0);
+  return{pass,correct,toolsOk,called};
+}
+
+let ares=[],arun={};
+$('arun').onclick=async()=>{
+  if(busy)return;
+  const sel=[...$('amlist').querySelectorAll('input:checked')].map(i=>i.value);
+  if(!sel.length){toast('Select at least one model');return;}
+  const tasks=$('aquick').checked?AGENT_TASKS.filter((t,i)=>i%3===0):AGENT_TASKS;
+  ares=[];arun={date:new Date().toISOString().slice(0,10),gpu:gpuName(),tasks:tasks.length};$('arun').disabled=true;renderAgent();
+  for(const name of sel){
+    const m={name,params:models.find(x=>x.name===name)?.details?.parameter_size||'',runs:[]};ares.push(m);
+    try{await api('/api/generate',{model:name,prompt:'hi',stream:false,options:{num_predict:1},keep_alive:'5m'});}catch(e){}   // load before timing
+    for(let i=0;i<tasks.length;i++){
+      const t=tasks[i];$('astat').textContent=`${name}: task ${i+1}/${tasks.length}`;
+      let run;
+      for(let attempt=0;attempt<2&&!run;attempt++){   // retry once if the Ollama runner itself fails (crash, out of memory): that is not the model's answer
+        try{run=await runAgent({model:name,system:SANDBOX_SYSTEM,history:[{role:'user',content:t.q}],tools:SANDBOX_TOOLS,impl:SANDBOX_IMPL});}
+        catch(e){
+          if(/does not support tools/i.test(e.message)){m.noTools=true;break;}
+          if(attempt===1)run={answer:'',steps:[],calls:0,bad:0,time:0,finished:false,error:e.message};
+          else await new Promise(r=>setTimeout(r,3000));}}
+      if(m.noTools)break;
+      m.runs.push({id:t.id,type:t.type,q:t.q,...run,...gradeTask(t,run)});renderAgent();
+    }
+    await api('/api/generate',{model:name,keep_alive:0}).catch(()=>{});
+    renderAgent();
+  }
+  $('astat').textContent='done';$('arun').disabled=false;
+};
+function agentSummary(m){
+  const r=m.runs,n=r.length||1,pc=f=>r.filter(f).length/n;
+  const by={};for(const k of Object.keys(TYPE_NAME)){const x=r.filter(z=>z.type===k);by[k]=x.length?x.filter(z=>z.pass).length/x.length:null;}
+  return{n:r.length,success:pc(z=>z.pass),toolSel:pc(z=>z.toolsOk),by,
+    calls:r.reduce((s,z)=>s+z.calls,0)/n,bad:r.reduce((s,z)=>s+z.bad,0),time:r.reduce((s,z)=>s+z.time,0)/n,
+    unfinished:r.filter(z=>!z.finished).length,errors:r.filter(z=>z.error).length};
+}
+function renderAgent(){
+  const pc=x=>x==null?'-':(x*100).toFixed(0)+'%';
+  $('atab').innerHTML=ares.map(m=>{
+    if(m.noTools)return `<tr><td>${esc(m.name)}</td><td colspan="9" style="color:var(--warn)">model does not support tool calling in Ollama</td></tr>`;
+    const s=agentSummary(m);
+    return `<tr><td>${esc(m.name)}</td><td class="n"><b>${pc(s.success)}</b></td><td style="min-width:110px"><div class="bar" style="width:${Math.max(3,100*s.success)}%"></div></td>`+
+      Object.keys(TYPE_NAME).map(k=>`<td class="n">${pc(s.by[k])}</td>`).join('')+
+      `<td class="n">${pc(s.toolSel)}</td><td class="n">${s.calls.toFixed(1)}</td><td class="n">${s.bad}</td><td class="n">${s.time.toFixed(1)}s</td></tr>`;}).join('');
+  $('adet').innerHTML=ares.filter(m=>m.runs.length).map(m=>`<details style="margin-top:10px"><summary style="cursor:pointer">${esc(m.name)}: per-task results</summary><table><thead><tr><th>#</th><th>TYPE</th><th>TASK</th><th>TOOLS CALLED</th><th>RESULT</th><th>TIME</th></tr></thead><tbody>`+
+    m.runs.map(r=>`<tr><td>${r.id}</td><td>${TYPE_NAME[r.type]}</td><td style="white-space:normal;max-width:300px">${esc(r.q)}</td><td class="n" style="white-space:normal">${esc(r.called.join(', ')||'none')}${r.bad?` <span style="color:var(--warn)">(${r.bad} bad)</span>`:''}</td><td class="n" style="cursor:help;color:${r.pass?'var(--acc)':'var(--err)'}" title="${esc((r.error?'error: '+r.error:r.answer||'(empty answer)').slice(0,700))}">${r.pass?'✓ pass':'✗ fail'}</td><td class="n">${r.time.toFixed(1)}s</td></tr>`).join('')+'</tbody></table></details>').join('');
+}
+function agentMarkdown(){
+  const pc=x=>x==null?'-':(x*100).toFixed(0)+'%';
+  let out=`Hardware: ${arun.gpu} · Ollama · ${arun.tasks} tasks · temperature 0 · max ${MAX_STEPS} steps · ${arun.date}\n\n| Model | Params | Success | Single tool | Multi-step | No tool needed | Not in data | Right tools used | Tool calls / task | Bad calls | Time / task |\n|---|---|---|---|---|---|---|---|---|---|---|\n`;
+  for(const m of ares){if(m.noTools){out+=`| ${m.name} | ${m.params} | no tool support | | | | | | | | |\n`;continue;}
+    const s=agentSummary(m);out+=`| ${m.name} | ${m.params} | **${pc(s.success)}** | ${pc(s.by.single)} | ${pc(s.by.multi)} | ${pc(s.by.none)} | ${pc(s.by.refuse)} | ${pc(s.toolSel)} | ${s.calls.toFixed(1)} | ${s.bad} | ${s.time.toFixed(1)}s |\n`;}
+  return out;
+}
+$('acopy').onclick=()=>{if(!ares.length){toast('Run the benchmark first');return;}navigator.clipboard.writeText(agentMarkdown());toast('Markdown copied');};
+$('ajson').onclick=()=>{if(!ares.length){toast('Run the benchmark first');return;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...arun,results:ares},null,1)],{type:'application/json'}));a.download='agent_bench_'+arun.date+'.json';a.click();};
+window.agentBench={tasks:AGENT_TASKS,sandbox:SANDBOX,impl:SANDBOX_IMPL,results:()=>ares,markdown:agentMarkdown,grade:gradeTask};
+
 // ================= views & settings =================
+// ---- incognito, export, import, delete all ----
+$('incog').onclick=()=>{show('chat');newChat(true);toast('Incognito: this chat is not saved and disappears on reload');};
+function exportChats(){const data=JSON.stringify({app:'dev-local-ai',exported:new Date().toISOString(),chats:S.chats.filter(c=>!c.temp)},null,1);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='dev_ai_chats_'+new Date().toISOString().slice(0,10)+'.json';a.click();toast('Chats exported');}
+function deleteAllChats(){if(!confirm('Delete ALL saved chats? This cannot be undone.'))return;S.chats=[];S.cur=null;save();newChat();renderMsgs();toast('All chats deleted');}
+$('s-export').onclick=exportChats;
+$('s-delall').onclick=()=>{$('modal').style.display='none';deleteAllChats();};
+$('s-import').onclick=()=>$('s-file').click();
+$('s-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{importChats(JSON.parse(await f.text()));}catch(err){toast('Not a valid chats file');}
+  e.target.value='';};
+function importChats(j){const have=new Set(S.chats.map(c=>c.id));const add=(j.chats||[]).filter(c=>c&&c.id&&Array.isArray(c.messages)&&!have.has(c.id));
+  S.chats=[...S.chats,...add];save();renderChats();toast(add.length+' chats imported');return add.length;}
+window.devApp={show:v=>show(v),exportChats,deleteAllChats,newChat,importChats};   // used by the One AI of Dev hub
 let currentView='chat';
-function show(v){currentView=v;for(const x of['chat','bench','eval','setup'])$('v-'+x).style.display=x===v?'':'none';
+function show(v){currentView=v;for(const x of['chat','bench','eval','agent','setup'])$('v-'+x).style.display=x===v?'':'none';
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));$('comp').style.display=v==='chat'?'':'none';}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{if(!connected&&t.dataset.v!=='setup'){showSetup('noconn');return;}show(t.dataset.v);});
 function openSettings(){$('s-url').value=S.url;$('s-temp').value=S.temp;$('s-custom').value=S.custom;$('modal').style.display='flex';}
@@ -586,8 +866,9 @@ $('s-cancel').onclick=()=>$('modal').style.display='none';
 $('s-save').onclick=()=>{S.url=$('s-url').value.trim()||S.url;S.temp=+$('s-temp').value||0;S.custom=$('s-custom').value;save();$('modal').style.display='none';connect();};
 
 // ================= boot =================
-if(!S.chats.length)newChat();else if(!chat())S.cur=S.chats[0].id;
+if(!S.chats.length||S.chats.every(c=>c.temp))newChat();else if(!chat())S.cur=S.chats.find(c=>!c.temp).id;
 renderChats();renderMsgs();renderDocs();connect();
+if(['bench','eval','agent'].includes(location.hash.slice(1)))setTimeout(()=>show(location.hash.slice(1)),300);
 </script>
 </body>
 </html>

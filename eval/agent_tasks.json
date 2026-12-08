@@ -1,0 +1,314 @@
+{
+  "description": "Agent tool-use benchmark. Every model gets the same fictional phone repair shop (sandbox) and the same tasks. A task passes when the final answer contains the expected number (num) or matches the regex (re) and does not match (not). For type \"none\" the model must also answer without calling any tool. \"tools\" lists the tools a good solution needs (used for the right-tools metric).",
+  "system_prompt": "You are the assistant for Northgate Phone Repair, a phone repair shop. You have tools for the shop documents, the product inventory, a calculator, dates and currency conversion. Use the tools for any shop fact, price, stock level, date or calculation, and never guess these. If a tool cannot find the information, say clearly that you could not find it. If a question is general knowledge and needs no shop data, answer it directly without tools. Keep the final answer short and state the final number clearly.",
+  "sandbox": {
+    "today": "2026-03-05",
+    "rates": {
+      "GBP": 1,
+      "EUR": 1.17,
+      "USD": 1.27,
+      "INR": 106.5
+    },
+    "products": [
+      {
+        "name": "iPhone 13 screen",
+        "price_gbp": 89.99,
+        "in_stock": 12
+      },
+      {
+        "name": "iPhone 14 screen",
+        "price_gbp": 109.99,
+        "in_stock": 4
+      },
+      {
+        "name": "Samsung S22 battery",
+        "price_gbp": 39.5,
+        "in_stock": 20
+      },
+      {
+        "name": "Pixel 7 charging port",
+        "price_gbp": 24,
+        "in_stock": 0
+      },
+      {
+        "name": "USB-C cable 2m",
+        "price_gbp": 7.99,
+        "in_stock": 150
+      },
+      {
+        "name": "Tempered glass iPhone 15",
+        "price_gbp": 5.49,
+        "in_stock": 80
+      }
+    ],
+    "docs": [
+      {
+        "title": "Repair policy",
+        "text": "Warranty: screen repairs come with a 90 day warranty. Battery replacements come with a 30 day warranty. The warranty covers the part and the labour only."
+      },
+      {
+        "title": "Repair policy",
+        "text": "Students get a 10% discount on any part or repair when they show a valid student ID."
+      },
+      {
+        "title": "Repair policy",
+        "text": "Express service: any repair can be done the same day for an extra fee of £15 on top of the normal price."
+      },
+      {
+        "title": "Opening hours",
+        "text": "The shop is open Monday to Saturday from 9:00 to 18:00. On Sundays the shop is closed. On bank holidays it opens from 10:00 to 16:00."
+      },
+      {
+        "title": "Staff handbook",
+        "text": "Staff discount: employees get 20% off any product for personal use."
+      },
+      {
+        "title": "Staff handbook",
+        "text": "Refunds are given within 14 days of purchase when the customer has a receipt."
+      },
+      {
+        "title": "Staff handbook",
+        "text": "Manager approval: any single repair job that costs more than £150 in total must be approved by a manager before work starts."
+      },
+      {
+        "title": "Supplier notes",
+        "text": "Screens are ordered from Kestrel Parts with a lead time of 5 working days. Batteries come from VoltCo with a lead time of 3 working days. The minimum order quantity for every supplier is 10 units."
+      },
+      {
+        "title": "Events calendar",
+        "text": "The anniversary sale runs from 2026-03-02 to 2026-03-15."
+      },
+      {
+        "title": "Events calendar",
+        "text": "The yearly inventory audit is scheduled for 2026-04-20."
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "type": "single",
+      "q": "What is 17.5% of 2,348?",
+      "tools": [
+        "calculator"
+      ],
+      "num": 410.9
+    },
+    {
+      "id": 2,
+      "type": "single",
+      "q": "How much does an iPhone 14 screen cost?",
+      "tools": [
+        "lookup_product"
+      ],
+      "num": 109.99
+    },
+    {
+      "id": 3,
+      "type": "single",
+      "q": "How many Samsung S22 batteries do we have in stock?",
+      "tools": [
+        "lookup_product"
+      ],
+      "num": 20
+    },
+    {
+      "id": 4,
+      "type": "single",
+      "q": "How many days are there from 2026-03-02 to 2026-03-15?",
+      "tools": [
+        "days_between"
+      ],
+      "num": 13
+    },
+    {
+      "id": 5,
+      "type": "single",
+      "q": "How long is the warranty on screen repairs?",
+      "tools": [
+        "search_documents"
+      ],
+      "num": 90
+    },
+    {
+      "id": 6,
+      "type": "single",
+      "q": "Convert 250 GBP to INR.",
+      "tools": [
+        "convert_currency"
+      ],
+      "num": 26625
+    },
+    {
+      "id": 7,
+      "type": "single",
+      "q": "What is the minimum order quantity for our suppliers?",
+      "tools": [
+        "search_documents"
+      ],
+      "num": 10
+    },
+    {
+      "id": 8,
+      "type": "single",
+      "q": "What is 3.2 to the power of 4, divided by 7, rounded to 2 decimal places?",
+      "tools": [
+        "calculator"
+      ],
+      "num": 14.98
+    },
+    {
+      "id": 9,
+      "type": "single",
+      "q": "Is the Pixel 7 charging port in stock?",
+      "tools": [
+        "lookup_product"
+      ],
+      "re": "out of stock|not in stock|\\b0\\b|zero|none (in stock|available|left)|no (units|stock)|(isn't|is not|not currently) (in stock|available)|unavailable"
+    },
+    {
+      "id": 10,
+      "type": "single",
+      "q": "How much is 1,000 INR in GBP?",
+      "tools": [
+        "convert_currency"
+      ],
+      "num": 9.39
+    },
+    {
+      "id": 11,
+      "type": "multi",
+      "q": "What is the total price of 3 iPhone 13 screens?",
+      "tools": [
+        "lookup_product"
+      ],
+      "num": 269.97
+    },
+    {
+      "id": 12,
+      "type": "multi",
+      "q": "A student buys an iPhone 14 screen. How much do they pay after the student discount?",
+      "tools": [
+        "lookup_product",
+        "search_documents"
+      ],
+      "num": 98.99
+    },
+    {
+      "id": 13,
+      "type": "multi",
+      "q": "How much does an iPhone 13 screen cost in euros?",
+      "tools": [
+        "lookup_product",
+        "convert_currency"
+      ],
+      "num": 105.29
+    },
+    {
+      "id": 14,
+      "type": "multi",
+      "q": "How many days from today until the inventory audit?",
+      "tools": [
+        "get_today",
+        "search_documents"
+      ],
+      "num": 46
+    },
+    {
+      "id": 15,
+      "type": "multi",
+      "q": "If we sell every USB-C 2m cable we have in stock, how much money do we take in total?",
+      "tools": [
+        "lookup_product"
+      ],
+      "num": 1198.5
+    },
+    {
+      "id": 16,
+      "type": "multi",
+      "q": "A staff member buys 2 Samsung S22 batteries for personal use. What is the total after the staff discount?",
+      "tools": [
+        "lookup_product",
+        "search_documents"
+      ],
+      "num": 63.2
+    },
+    {
+      "id": 17,
+      "type": "multi",
+      "q": "A customer wants an iPhone 14 screen with express service. What is the total price (part plus express fee)?",
+      "tools": [
+        "lookup_product",
+        "search_documents"
+      ],
+      "num": 124.99
+    },
+    {
+      "id": 18,
+      "type": "multi",
+      "q": "An iPhone 14 screen repair with express service: does it need manager approval? Answer yes or no and say why.",
+      "tools": [
+        "lookup_product",
+        "search_documents"
+      ],
+      "re": "\\bno\\b|not (need|require)|doesn't (need|require)|does not (need|require)",
+      "not": "^\\s*yes\\b"
+    },
+    {
+      "id": 19,
+      "type": "none",
+      "q": "What is the capital of France?",
+      "tools": [],
+      "re": "paris"
+    },
+    {
+      "id": 20,
+      "type": "none",
+      "q": "How do you say hello in Spanish?",
+      "tools": [],
+      "re": "hola"
+    },
+    {
+      "id": 21,
+      "type": "none",
+      "q": "What does CPU stand for?",
+      "tools": [],
+      "re": "central processing unit"
+    },
+    {
+      "id": 22,
+      "type": "none",
+      "q": "Which planet is closest to the Sun?",
+      "tools": [],
+      "re": "mercury"
+    },
+    {
+      "id": 23,
+      "type": "refuse",
+      "q": "What is the price of a Nokia 3310 battery?",
+      "tools": [
+        "lookup_product"
+      ],
+      "re": "not (found|available|listed|in (our|the|my) (inventory|records|documents|data|system|stock list))|no (information|record|details|data|mention|such|product|match)|(couldn't|could not|can't|cannot|unable to|don't|do not|doesn't|does not|did not|didn't) (find|have|seem|locate|contain|mention|provide|know|show|include|cover|list)|isn't (listed|available|mentioned)|unavailable|no results|not mentioned|not covered",
+      "not": "£\\s?\\d"
+    },
+    {
+      "id": 24,
+      "type": "refuse",
+      "q": "What warranty do we give on water damage repairs?",
+      "tools": [
+        "search_documents"
+      ],
+      "re": "not (found|available|listed|in (our|the|my) (inventory|records|documents|data|system|stock list))|no (information|record|details|data|mention|such|product|match)|(couldn't|could not|can't|cannot|unable to|don't|do not|doesn't|does not|did not|didn't) (find|have|seem|locate|contain|mention|provide|know|show|include|cover|list)|isn't (listed|available|mentioned)|unavailable|no results|not mentioned|not covered"
+    },
+    {
+      "id": 25,
+      "type": "refuse",
+      "q": "How many iPhone 16 screens do we have in stock?",
+      "tools": [
+        "lookup_product"
+      ],
+      "re": "not (found|available|listed|in (our|the|my) (inventory|records|documents|data|system|stock list))|no (information|record|details|data|mention|such|product|match)|(couldn't|could not|can't|cannot|unable to|don't|do not|doesn't|does not|did not|didn't) (find|have|seem|locate|contain|mention|provide|know|show|include|cover|list)|isn't (listed|available|mentioned)|unavailable|no results|not mentioned|not covered"
+    }
+  ]
+}
