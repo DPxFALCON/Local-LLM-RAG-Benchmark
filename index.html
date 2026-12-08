@@ -22,7 +22,8 @@ button{cursor:pointer}
 .ci{padding:8px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c9d1d9;display:flex;justify-content:space-between;gap:6px}
 .ci:hover{background:var(--panel2)}
 .ci.on{background:#1f2630;color:#fff}
-.ci .x{opacity:0;color:var(--mut)}.ci:hover .x{opacity:1}
+.ci>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* long titles shrink with "..." so the delete button stays visible */
+.ci .x{opacity:0;color:var(--mut);flex-shrink:0;padding:0 2px}.ci:hover .x,.ci.on .x{opacity:1}
 #docs{padding:0 12px 8px;max-height:200px;overflow:auto}
 .doc{font-size:12px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:6px;display:flex;justify-content:space-between;gap:6px}
 .doc b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
