@@ -205,6 +205,7 @@ button{cursor:pointer}
         <label title="The model can call tools: document search, calculator, dates"><input type="checkbox" id="agentmode"> 🛠 agent mode</label>
         <label title="Lets the AI search the internet. Your question is sent to the search engine."><input type="checkbox" id="webmode"> 🌐 internet</label>
         <label title="Read every reply aloud"><input type="checkbox" id="speak"> 🔊 speak replies</label>
+        <label title="Thinking models reason before they answer: better for hard questions, much slower. Off = direct answers."><input type="checkbox" id="think"> 🧠 think first</label>
         <span id="docinfo"></span>
       </div>
     </div>
@@ -492,12 +493,21 @@ async function send(){
     const history=c.messages.slice(0,-1).slice(-20).map(toHist);
     const t0=performance.now();let ttft=null,pending=false;
     const paint=()=>{pending=false;if(finished)return;const n=node();if(n){n.outerHTML=msgHTML(bot,idx,true);scrollDown();}};
-    const fin=await withRecovery(()=>streamChat({model,messages:[{role:'system',content:system},...history],options:optFor(model,{temperature:+S.temp})},j=>{
+    // Thinking models (qwen3.5, gemma4) reason before answering. With "think first" off they answer directly, which is
+    // much faster. num_ctx 8192 leaves room for long chats plus the reasoning (the default 4096 can run out mid-answer).
+    const canThink=(caps[model]||[]).includes('thinking');
+    const run=think=>withRecovery(()=>streamChat({model,messages:[{role:'system',content:system},...history],...(canThink?{think}:{}),options:optFor(model,{temperature:+S.temp,num_ctx:8192})},j=>{
       const piece=(j.message?.content||'')+(j.message?.thinking||'');
       if(piece&&ttft===null)ttft=(performance.now()-t0)/1000;
       bot.content+=j.message?.content||'';bot.thinking+=j.message?.thinking||'';
       if(!pending){pending=true;requestAnimationFrame(paint);}
     },busy.signal),()=>toast('Not enough GPU memory, freeing it and retrying...'),model);
+    let fin=await run(!!S.think);
+    // reasoned but never answered (ran out of room, or stopped inside its reasoning): ask again without thinking
+    if(canThink&&!splitThink(bot).content.trim()&&bot.thinking.trim()){
+      toast('The model only reasoned, asking it again to answer directly...');
+      bot.content='';fin=await run(false);
+    }
     if(fin&&fin.eval_count)bot.stats={tps:fin.eval_count/(fin.eval_duration/1e9),tokens:fin.eval_count,ttft:ttft??0,load:(fin.load_duration||0)/1e9};
   }catch(e){
     if(e&&e.agentDone){}
@@ -1047,6 +1057,7 @@ function speak(text,force){
   speechSynthesis.speak(u);
 }
 const stopSpeaking=()=>{try{speechSynthesis.cancel();}catch(e){}};
+$('think').checked=!!S.think;$('think').onchange=()=>{S.think=$('think').checked;save();};
 $('speak').checked=!!S.speak;$('speak').onchange=()=>{S.speak=$('speak').checked;save();if(!S.speak)stopSpeaking();};
 
 // ================= shared chat storage =================
