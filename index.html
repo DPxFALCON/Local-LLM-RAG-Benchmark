@@ -215,6 +215,7 @@ button{cursor:pointer}
   <h3 style="margin:0">Settings</h3>
   <label>Ollama URL</label><input id="s-url">
   <label>Temperature (0 = seedha, 1 = creative)</label><input id="s-temp" type="number" min="0" max="2" step="0.1">
+  <label>Context length (how much the model reads at once). 8192 is safe. 16384 for dev-uncensored if it stays 100% on GPU</label><input id="s-ctx" type="number" min="2048" max="131072" step="1024">
   <label>Custom persona (system prompt)</label><textarea id="s-custom" rows="4"></textarea>
   <label>Memory: facts the AI keeps in mind in every chat. In chat, type "remember ..." to add, "forget ..." to remove.</label>
   <div id="s-mem"></div>
@@ -241,7 +242,7 @@ const PERSONAS={
   'Hinglish buddy':'Reply in casual Hinglish (Hindi written in English letters, mixed with English), like a friendly Mumbai dost. Keep it simple.',
   'Custom':''
 };
-let S={url:'http://localhost:11434',temp:0.7,custom:'',persona:'Default',model:'',chats:[],cur:null,memory:[],useMemory:true,vlang:'en'};
+let S={url:'http://localhost:11434',temp:0.7,ctx:8192,custom:'',persona:'Default',model:'',chats:[],cur:null,memory:[],useMemory:true,vlang:'en'};
 try{Object.assign(S,JSON.parse(localStorage.getItem(LS)||'{}'));}catch(e){}
 // when this page is served by the ComfyUI extension (One AI of Dev), talk to Ollama through its same-origin proxy
 if(location.pathname.startsWith('/extensions/')&&/(localhost|127\.0\.0\.1):11434\/?$/.test(S.url))S.url='/dev_ollama';
@@ -257,6 +258,8 @@ const save=()=>{try{
   }catch(e){toast('Could not save: browser storage is full');}
   if(SHARED)scheduleSync();};
 let models=[],docs=[],busy=null,connected=false;
+// context length from settings (default 8192; the Modelfile's own num_ctx is overridden by this)
+const ctxLen=()=>Math.max(2048,Math.min(131072,+S.ctx||8192));
 const toast=t=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200);};
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const isEmbed=n=>/embed|nomic|bge|mxbai|minilm|e5-|snowflake-arctic/i.test(n);
@@ -496,7 +499,7 @@ async function send(){
     // Thinking models (qwen3.5, gemma4) reason before answering. With "think first" off they answer directly, which is
     // much faster. num_ctx 8192 leaves room for long chats plus the reasoning (the default 4096 can run out mid-answer).
     const canThink=(caps[model]||[]).includes('thinking');
-    const run=think=>withRecovery(()=>streamChat({model,messages:[{role:'system',content:system},...history],...(canThink?{think}:{}),options:optFor(model,{temperature:+S.temp,num_ctx:8192})},j=>{
+    const run=think=>withRecovery(()=>streamChat({model,messages:[{role:'system',content:system},...history],...(canThink?{think}:{}),options:optFor(model,{temperature:+S.temp,num_ctx:ctxLen()})},j=>{
       const piece=(j.message?.content||'')+(j.message?.thinking||'');
       if(piece&&ttft===null)ttft=(performance.now()-t0)/1000;
       bot.content+=j.message?.content||'';bot.thinking+=j.message?.thinking||'';
@@ -746,7 +749,7 @@ async function runAgent({model,system,history,tools,impl,signal,onStep}){
   const messages=[{role:'system',content:system},...history];
   const steps=[];let calls=0,bad=0,t0=performance.now(),noThink=true;
   for(let step=0;step<MAX_STEPS;step++){
-    const body={model,messages,tools,stream:false,options:{temperature:0,num_ctx:8192},keep_alive:'5m'};
+    const body={model,messages,tools,stream:false,options:{temperature:0,num_ctx:ctxLen()},keep_alive:'5m'};
     let j;
     try{j=await withRecovery(async()=>{const b={...body,options:optFor(model,body.options)};return (await api('/api/chat',noThink?{...b,think:false}:b,signal)).json();},()=>toast('Not enough GPU memory, freeing it and retrying...'),model);}
     catch(e){if(noThink&&/think/i.test(e.message)){noThink=false;step--;continue;}throw e;}
@@ -1058,6 +1061,9 @@ function speak(text,force){
 }
 const stopSpeaking=()=>{try{speechSynthesis.cancel();}catch(e){}};
 $('think').checked=!!S.think;$('think').onchange=()=>{S.think=$('think').checked;save();};
+// internet and agent mode stay as you left them after a reload
+$('webmode').checked=!!S.web;$('webmode').onchange=()=>{S.web=$('webmode').checked;save();};
+$('agentmode').checked=!!S.agent;$('agentmode').onchange=()=>{S.agent=$('agentmode').checked;save();};
 $('speak').checked=!!S.speak;$('speak').onchange=()=>{S.speak=$('speak').checked;save();if(!S.speak)stopSpeaking();};
 
 // ================= shared chat storage =================
@@ -1136,10 +1142,10 @@ let currentView='chat';
 function show(v){currentView=v;for(const x of['chat','bench','eval','agent','setup'])$('v-'+x).style.display=x===v?'':'none';
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.v===v));$('comp').style.display=v==='chat'?'':'none';}
 document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{if(!connected&&t.dataset.v!=='setup'){showSetup('noconn');return;}show(t.dataset.v);});
-function openSettings(){$('s-url').value=S.url;$('s-temp').value=S.temp;$('s-custom').value=S.custom;$('s-serp').value=serpKey();$('s-vlang').value=S.vlang||'en';$('s-usemem').checked=S.useMemory!==false;renderMem();$('modal').style.display='flex';}
+function openSettings(){$('s-url').value=S.url;$('s-temp').value=S.temp;$('s-ctx').value=ctxLen();$('s-custom').value=S.custom;$('s-serp').value=serpKey();$('s-vlang').value=S.vlang||'en';$('s-usemem').checked=S.useMemory!==false;renderMem();$('modal').style.display='flex';}
 $('settings').onclick=e=>{e.preventDefault();openSettings();};
 $('s-cancel').onclick=()=>$('modal').style.display='none';
-$('s-save').onclick=()=>{S.url=$('s-url').value.trim()||S.url;S.temp=+$('s-temp').value||0;S.custom=$('s-custom').value;S.vlang=$('s-vlang').value;
+$('s-save').onclick=()=>{S.url=$('s-url').value.trim()||S.url;S.temp=+$('s-temp').value||0;S.ctx=Math.max(2048,Math.min(131072,Math.round(+$('s-ctx').value||8192)));S.custom=$('s-custom').value;S.vlang=$('s-vlang').value;
   try{const k=$('s-serp').value.trim();if(k)localStorage.setItem('finder_serpkey',k);else localStorage.removeItem('finder_serpkey');}catch(e){}save();$('modal').style.display='none';connect();};
 
 // ================= boot =================
