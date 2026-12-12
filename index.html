@@ -257,6 +257,17 @@ const save=()=>{try{
     localStorage.setItem(LS,JSON.stringify({...S,chats:keepLocal?S.chats.filter(c=>!c.temp).map(stripImgs):[],memory:keepLocal?S.memory:[]}));
   }catch(e){toast('Could not save: browser storage is full');}
   if(SHARED)scheduleSync();};
+// Simple names for the model menus. The real Ollama name is still what gets sent, and is shown in brackets.
+const MODEL_LABELS={
+  'llama3.2:3b':'Llama 3B · fastest, basic',
+  'qwen3.5:4b':'Qwen 4B · fast, daily use',
+  'dev-uncensored:latest':'Dev Uncensored 9B · no filter',
+  'hf.co/HauhauCS/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive:Q4_K_M':'Qwen 9B Uncensored · raw (same model as Dev Uncensored)',
+  'gemma4:12b':'Gemma 12B · smartest, slow'
+};
+const shortName=n=>n.replace(/^hf\.co\/[^/]+\//,'').replace(/:latest$/,'');
+const modelLabel=n=>MODEL_LABELS[n]?`${MODEL_LABELS[n]}  (${shortName(n)})`:n;
+const modelShort=n=>(MODEL_LABELS[n]||n).split(' · ')[0];
 let models=[],docs=[],busy=null,connected=false;
 // context length from settings (default 8192; the Modelfile's own num_ctx is overridden by this)
 const ctxLen=()=>Math.max(2048,Math.min(131072,+S.ctx||8192));
@@ -324,10 +335,10 @@ async function connect(){
     models=(j.models||[]).sort((a,b)=>a.size-b.size);connected=true;
     $('dot').classList.add('ok');$('conn').textContent='Ollama connected · '+models.length+' models';
     const chatModels=models.filter(m=>!isEmbed(m.name));
-    $('model').innerHTML=chatModels.map(m=>`<option value="${esc(m.name)}">${esc(m.name)} · ${esc(m.details?.parameter_size||gb(m.size))}</option>`).join('')||'<option value="">no chat model found</option>';
+    $('model').innerHTML=chatModels.map(m=>`<option value="${esc(m.name)}" title="${esc(m.name)}">${esc(modelLabel(m.name))}</option>`).join('')||'<option value="">no chat model found</option>';
     if(!chatModels.find(m=>m.name===S.model))S.model=chatModels[0]?.name||'';
     $('model').value=S.model;
-    $('bmlist').innerHTML=chatModels.map(m=>`<label><input type="checkbox" value="${esc(m.name)}" ${m.size<9e9?'checked':''}> ${esc(m.name)}</label>`).join('');
+    $('bmlist').innerHTML=chatModels.map(m=>`<label title="${esc(m.name)}"><input type="checkbox" value="${esc(m.name)}" ${m.size<9e9?'checked':''}> ${esc(modelShort(m.name))}</label>`).join('');
     $('amlist').innerHTML=$('bmlist').innerHTML;$('amlist').querySelectorAll('label').forEach(l=>l.style.cssText='border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer');
     if(!chatModels.length)showSetup('nomodel');else if(currentView==='setup')show('chat');
     renderDocs();pollPs();loadCaps();
@@ -342,7 +353,7 @@ async function pickModel(need){
   const ok=n=>need.every(c=>(caps[n]||[]).includes(c));
   if(ok(S.model))return S.model;
   const alt=models.filter(m=>!isEmbed(m.name)&&ok(m.name)).sort((a,b)=>a.size-b.size)[0];
-  if(alt)toast(`${S.model} can't ${need.includes('vision')?'see photos':'use tools'}, using ${alt.name} for this reply`);
+  if(alt)toast(`${modelShort(S.model)} can't ${need.includes('vision')?'see photos':'use tools'}, using ${modelShort(alt.name)} for this reply`);
   return alt?alt.name:S.model;
 }
 async function pollPs(){
@@ -426,7 +437,7 @@ function splitThink(m){
 function msgHTML(m,i,live){
   if(m.role==='user')return `<div class="m user"><div class="who">Dev</div>${m.images?.length?`<div class="uimgs">${m.images.map(b=>`<img src="data:image/jpeg;base64,${b}">`).join('')}</div>`:''}${m.nimg?`<div class="stats">📷 ${m.nimg} photo${m.nimg>1?'s':''} (not kept after reload)</div>`:''}<div class="body">${esc(m.content)}</div></div>`;
   const{think,content}=splitThink(m);
-  let h=`<div class="m bot" data-i="${i}"><div class="who">${esc(m.model||'AI')}</div>`;
+  let h=`<div class="m bot" data-i="${i}"><div class="who" title="${esc(m.model||'')}">${esc(m.model?modelShort(m.model):'AI')}</div>`;
   h+=stepsHTML(m.steps,live&&!content);
   if(think)h+=`<details class="think" ${live&&!content?'open':''}><summary>reasoning (${think.split(/\s+/).length} words)</summary>${md(think)}</details>`;
   h+=`<div class="body ${live?'cursor':''}">${content?md(content):(live&&!think?'<span style="color:var(--mut)">loading model...</span>':'')}</div>`;
