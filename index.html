@@ -113,6 +113,28 @@ button{cursor:pointer}
 #s-mem{max-height:150px;overflow:auto}
 #toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1f2630;border:1px solid var(--line);padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:30}
 @media(max-width:760px){#app{grid-template-columns:1fr}#side{display:none}}
+/* ===== RTX theme: pure black, sharp corners, NVIDIA green, live GPU meter ===== */
+:root{--bg:#0a0a0a;--panel:#0f0f0f;--panel2:#161616;--line:#242424;--text:#ececec;--mut:#8a8a8a;--acc:#76b900;--acc2:#9be22d}
+#side{background:#0d0d0d;border-right:1px solid #263d0a}
+#brand{color:#fff}
+.sbtn,.ci,.tab,#top select,.src,.srcbox,.doc,.body pre,.body code,.ib,#empty .chips button{border-radius:3px}
+.ci.on{background:#121c05;color:#fff;box-shadow:inset 2px 0 0 var(--acc)}
+.ci:hover{background:#151515}
+.tab.on{border-color:#2c4210;background:#121c05;color:#fff}
+.tab:hover{color:#fff}
+#top{background:#0c0c0c}
+.m.user .body{background:#161616;border:0;border-left:2px solid var(--acc);border-radius:0}
+.m .who{color:#6f9a2a}
+.think{border-left-color:#2c4210}
+#compin{border-radius:4px;background:#0f0f0f}
+#compin:focus-within{border-color:var(--acc);box-shadow:0 0 0 1px #2c4210}
+#send{border-radius:3px;text-transform:uppercase;letter-spacing:.06em}
+#vram{display:flex;align-items:center;gap:8px;border:1px solid #263d0a;background:#0d1505;color:#a6d96a;padding:4px 10px;border-radius:3px}
+#vram b{color:#c6f27a}
+.vbar{display:inline-block;width:70px;height:6px;background:#1b2a08;position:relative;vertical-align:middle}
+.vbar i{position:absolute;left:0;top:0;bottom:0;background:var(--acc)}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#262626}::-webkit-scrollbar-thumb:hover{background:#3a5a12}::-webkit-scrollbar-track{background:transparent}
+::selection{background:#3a5a12;color:#fff}
 </style>
 </head>
 <body>
@@ -360,7 +382,9 @@ async function pollPs(){
   if(!connected)return;
   try{const j=await (await api('/api/ps')).json();
     const m=j.models||[];
-    $('vram').innerHTML=m.length?m.map(x=>{const pct=x.size?Math.round(100*x.size_vram/x.size):0;return `${esc(x.name)} · VRAM <b>${gb(x.size_vram)}</b> · ${pct}% GPU`;}).join(' | '):'GPU idle';
+    const tps=window.lastTps?` · <b>${window.lastTps.toFixed(0)}</b> tok/s`:'';
+    $('vram').innerHTML=m.length?m.map(x=>{const pct=x.size?Math.round(100*x.size_vram/x.size):0;const fill=Math.min(100,Math.round(100*x.size_vram/8589934592));
+      return `RTX 4060 · ${esc(modelShort(x.name))} · VRAM <span class="vbar" title="${gb(x.size_vram)} of 8 GB"><i style="width:${fill}%"></i></span> <b>${gb(x.size_vram)}</b> · ${pct}% GPU${tps}`;}).join(' | '):'RTX 4060 · idle';
   }catch(e){}
 }
 setInterval(pollPs,4000);
@@ -522,7 +546,7 @@ async function send(){
       toast('The model only reasoned, asking it again to answer directly...');
       bot.content='';fin=await run(false);
     }
-    if(fin&&fin.eval_count)bot.stats={tps:fin.eval_count/(fin.eval_duration/1e9),tokens:fin.eval_count,ttft:ttft??0,load:(fin.load_duration||0)/1e9};
+    if(fin&&fin.eval_count){bot.stats={tps:fin.eval_count/(fin.eval_duration/1e9),tokens:fin.eval_count,ttft:ttft??0,load:(fin.load_duration||0)/1e9};window.lastTps=bot.stats.tps;}
   }catch(e){
     if(e&&e.agentDone){}
     else if(e.name==='AbortError')bot.error='stopped';
